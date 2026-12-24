@@ -1,0 +1,626 @@
+package com.karkhana.app.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.karkhana.app.data.db.*
+import com.karkhana.app.ui.components.*
+import com.karkhana.app.ui.state.KarkhanaUiState
+import com.karkhana.app.ui.state.KarkhanaViewModel
+import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.util.DateUtil
+import com.karkhana.app.util.MoneyUtil
+import com.karkhana.app.util.ReportExporter
+import kotlinx.coroutines.launch
+
+@Composable
+fun WorkerProfileScreen(
+    workerId: Long,
+    state: KarkhanaUiState,
+    vm: KarkhanaViewModel,
+    onBack: () -> Unit
+) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var deleting by remember { mutableStateOf(false) }
+
+    val worker = state.workers.firstOrNull { it.id == workerId }
+    if (worker == null) {
+        Scaffold(topBar = { KarkhanaTopBar(title = s.workers, onBack = onBack) }) { p ->
+            Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
+                if (!deleting && state.isLoaded) Text(s.notFound)
+                else CircularProgressIndicator()
+            }
+        }
+        return
+    }
+
+    var selectedMonth by rememberSaveable { mutableStateOf(DateUtil.currentYearMonth()) }
+    var showEditWorker by rememberSaveable { mutableStateOf(false) }
+    var showWageDialog by rememberSaveable { mutableStateOf(false) }
+    var showAdvanceSheet by rememberSaveable { mutableStateOf(false) }
+    var editPaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var attendancePickDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+
+    val monthAttendance = remember(state.attendance, workerId, selectedMonth) {
+        state.attendance.filter { it.workerId == workerId && it.date.startsWith(selectedMonth) }
+    }
+    val monthByDate = remember(monthAttendance) { monthAttendance.associateBy { it.date } }
+    val monthPayments = remember(state.payments, workerId, selectedMonth) {
+        state.payments.filter { it.workerId == workerId && it.date.startsWith(selectedMonth) }
+    }
+    val monthLedger = remember(state.attendance, state.payments, workerId, selectedMonth) {
+        vm.workerLedger(workerId, selectedMonth, state)
+    }
+    val allTimeLedger = remember(state.attendance, state.payments, workerId) {
+        vm.workerLedger(workerId, null, state)
+    }
+    val wageHistory = remember(state.wageRates, workerId) {
+        state.wageRates.filter { it.workerId == workerId }
+            .sortedWith(compareByDescending<WageRateEntity> { it.effectiveFrom }.thenByDescending { it.id })
+    }
+    val currentWage = state.latestWagePaise(workerId)
+
+    Scaffold(
+        containerColor = KarkhanaColors.SurfaceBg,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            KarkhanaTopBar(
+                title = worker.name,
+                subtitle = "${worker.roleTag} • ${state.siteName(worker.currentSiteId, s)}",
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = { showEditWorker = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(AppIcons.Edit, s.editWorker, tint = Color.White)
+                    }
+                    IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red100)
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 40.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Identity Card
+            item {
+                KarkhanaCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LocalPhotoImage(
+                            photoPath = worker.photoPath,
+                            fallbackIcon = AppIcons.Person,
+                            modifier = Modifier.size(84.dp),
+                            sizePx = 320,
+                            isCircular = true,
+                            contentDescription = worker.name
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(worker.name, style = MaterialTheme.typography.titleLarge)
+                            StatusPill(worker.roleTag, KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+                            if (worker.phone.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            runCatching {
+                                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${worker.phone}"))
+                                                context.startActivity(intent)
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                ) {
+                                    Icon(AppIcons.Phone, null, tint = KarkhanaColors.Blue700, modifier = Modifier.size(16.dp))
+                                    Text(worker.phone, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Blue700)
+                                }
+                            }
+                            Text(
+                                "${MoneyUtil.formatPaise(currentWage)} ${s.perDay}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = KarkhanaColors.Slate900
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { showAdvanceSheet = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Icon(AppIcons.Rupee, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(s.addPayment, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showWageDialog = true },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(s.updateWage, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+
+            // All-time Due vs Selected Month Summary
+            item {
+                KarkhanaCard(bgColor = KarkhanaColors.Slate900, borderColor = KarkhanaColors.Slate900) {
+                    Text(
+                        "${s.balanceDue} (${s.allTime})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = KarkhanaColors.Slate300
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    TabularMoneyText(
+                        MoneyUtil.formatPaise(allTimeLedger.balanceDuePaise),
+                        color = KarkhanaColors.Amber100,
+                        fontSizeSp = 26
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(s.wagesEarned, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.earnedPaise), color = Color.White, fontSizeSp = 14)
+                        }
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(s.advances, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.advancesPaise), color = Color.White, fontSizeSp = 14)
+                        }
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                            Text(s.settlements, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.settlementsPaise), color = Color.White, fontSizeSp = 14)
+                        }
+                    }
+                }
+            }
+
+            // Share Hisab Slip (WhatsApp-ready PDF / PNG)
+            item {
+                KarkhanaCard(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            s.shareSlip,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (exporting) return@OutlinedButton
+                                exporting = true
+                                scope.launch {
+                                    runCatching {
+                                        val file = ReportExporter.exportWorkerSlip(
+                                            context, worker, state.siteName(worker.currentSiteId, s), selectedMonth,
+                                            currentWage, monthAttendance, monthPayments, monthLedger, ReportExporter.Format.PDF
+                                        )
+                                        ReportExporter.shareFile(context, file, "application/pdf", s.shareSlip)
+                                    }.onSuccess { shared ->
+                                        if (!shared) snackbar.showSnackbar(s.shareError)
+                                    }.onFailure {
+                                        snackbar.showSnackbar(s.shareError)
+                                    }
+                                    exporting = false
+                                }
+                            },
+                            enabled = !exporting,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(AppIcons.Share, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(s.sharePdf, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (exporting) return@OutlinedButton
+                                exporting = true
+                                scope.launch {
+                                    runCatching {
+                                        val file = ReportExporter.exportWorkerSlip(
+                                            context, worker, state.siteName(worker.currentSiteId, s), selectedMonth,
+                                            currentWage, monthAttendance, monthPayments, monthLedger, ReportExporter.Format.PNG
+                                        )
+                                        ReportExporter.shareFile(context, file, "image/png", s.shareSlip)
+                                    }.onSuccess { shared ->
+                                        if (!shared) snackbar.showSnackbar(s.shareError)
+                                    }.onFailure {
+                                        snackbar.showSnackbar(s.shareError)
+                                    }
+                                    exporting = false
+                                }
+                            },
+                            enabled = !exporting,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(AppIcons.Gallery, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(s.shareImage, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            // Monthly Attendance Calendar
+            item {
+                KarkhanaCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(
+                            onClick = { selectedMonth = DateUtil.shiftYearMonth(selectedMonth, -1) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(AppIcons.ChevronLeft, s.prev)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                            Text(
+                                DateUtil.formatMonthLabel(selectedMonth),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                "${s.presentShort}: ${monthLedger.presentDays}  •  ${s.halfShort}: ${monthLedger.halfDays}  •  ${s.absentShort}: ${monthLedger.absentDays}  •  ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KarkhanaColors.Slate600,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        IconButton(
+                            onClick = { selectedMonth = DateUtil.shiftYearMonth(selectedMonth, 1) },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(AppIcons.ChevronRight, s.next)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        s.weekdayHeaders.forEach { d ->
+                            Text(
+                                d,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = KarkhanaColors.Slate600
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    val cells = remember(selectedMonth) { DateUtil.buildMonthCalendarCells(selectedMonth) }
+                    cells.chunked(7).forEach { week ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            week.forEach { day ->
+                                if (day == null) {
+                                    Spacer(Modifier.weight(1f).height(48.dp))
+                                } else {
+                                    val iso = DateUtil.dayIso(selectedMonth, day)
+                                    val entry = monthByDate[iso]
+                                    val (bg, fg, mark) = when (entry?.status) {
+                                        AttendanceStatus.PRESENT -> Triple(KarkhanaColors.Green100, KarkhanaColors.Green700, s.presentShort)
+                                        AttendanceStatus.HALF_DAY -> Triple(KarkhanaColors.Amber100, KarkhanaColors.Amber700, s.halfShort)
+                                        AttendanceStatus.ABSENT -> Triple(KarkhanaColors.Red100, KarkhanaColors.Red700, s.absentShort)
+                                        else -> Triple(KarkhanaColors.SurfaceBg, KarkhanaColors.Slate500, "")
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(bg)
+                                            .border(
+                                                if (iso == DateUtil.todayIso()) 1.5.dp else 1.dp,
+                                                if (iso == DateUtil.todayIso()) KarkhanaColors.Slate900 else KarkhanaColors.Slate200,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable { attendancePickDate = iso },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("$day", fontSize = 12.sp, color = KarkhanaColors.Slate600, fontWeight = FontWeight.Medium)
+                                            if (mark.isNotEmpty()) {
+                                                Text(mark, fontSize = 12.sp, color = fg, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Advances & Payments in selected month
+            item {
+                Text("${s.advances} & ${s.settlements} (${DateUtil.formatMonthLabel(selectedMonth)})", style = MaterialTheme.typography.titleMedium)
+            }
+            if (monthPayments.isEmpty()) {
+                item {
+                    Text(s.noPaymentsYet, style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                items(monthPayments, key = { it.id }) { p ->
+                    PaymentListCard(
+                        p = p,
+                        state = state,
+                        onEdit = { editPaymentId = p.id },
+                        onDelete = {
+                            vm.deletePayment(
+                                p,
+                                onError = { scope.launch { snackbar.showSnackbar(s.actionFailed) } }
+                            )
+                        }
+                    )
+                }
+            }
+
+            // Wage Rate History
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(s.wageHistory, style = MaterialTheme.typography.titleMedium)
+            }
+            items(wageHistory, key = { it.id }) { r ->
+                KarkhanaCard(contentPadding = 12.dp) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${s.effectiveFrom}: ${DateUtil.formatDisplay(r.effectiveFrom)}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        TabularMoneyText("${MoneyUtil.formatPaise(r.dailyRatePaise)}${s.perDay}", fontSizeSp = 15)
+                    }
+                }
+            }
+        }
+    }
+
+    // Calendar date 1-tap attendance picker
+    attendancePickDate?.let { dateIso ->
+        val existing = monthByDate[dateIso]
+        KarkhanaSheet(title = "${s.markAttendance} • ${DateUtil.formatDisplay(dateIso)}", onDismiss = { attendancePickDate = null }) {
+            val targetSiteId = existing?.siteId ?: worker.currentSiteId ?: state.activeRealSites.firstOrNull()?.id ?: state.realSites.firstOrNull()?.id ?: 0L
+            if (UiValidators.isFutureIsoDate(dateIso)) {
+                Text(s.futureDateWarn, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Amber700)
+            }
+            if (targetSiteId <= 0L) {
+                Text(s.noSitesYet, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Red700)
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AttendanceBigBtn("${s.presentShort}\n${s.present}", existing?.status == AttendanceStatus.PRESENT, KarkhanaColors.Green700, KarkhanaColors.Green100, Modifier.weight(1f)) {
+                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.PRESENT)
+                        attendancePickDate = null
+                    }
+                    AttendanceBigBtn("${s.halfShort}\n${s.halfDay}", existing?.status == AttendanceStatus.HALF_DAY, KarkhanaColors.Amber700, KarkhanaColors.Amber100, Modifier.weight(1f)) {
+                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.HALF_DAY)
+                        attendancePickDate = null
+                    }
+                    AttendanceBigBtn("${s.absentShort}\n${s.absent}", existing?.status == AttendanceStatus.ABSENT, KarkhanaColors.Red700, KarkhanaColors.Red100, Modifier.weight(1f)) {
+                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.ABSENT)
+                        attendancePickDate = null
+                    }
+                }
+                if (existing != null) {
+                    TextButton(
+                        onClick = {
+                            vm.undoAttendance(null, workerId, dateIso)
+                            attendancePickDate = null
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(s.unmarked, color = KarkhanaColors.Slate600)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditWorker) {
+        WorkerFormSheet(
+            existing = worker,
+            state = state,
+            defaultSiteId = worker.currentSiteId,
+            onSave = { name, phone, role, photo, siteId, wagePaise, eff ->
+                vm.saveWorker(worker, name, phone, role, photo, siteId, wagePaise, eff)
+                showEditWorker = false
+            },
+            onDismiss = { showEditWorker = false }
+        )
+    }
+
+    if (showWageDialog) {
+        var rateInput by remember { mutableStateOf(MoneyUtil.paiseToInput(currentWage)) }
+        var effInput by remember { mutableStateOf(DateUtil.todayIso()) }
+        var showDatePicker by remember { mutableStateOf(false) }
+        var savingWage by remember { mutableStateOf(false) }
+        val parsedRate = UiValidators.parsePositivePaiseStrict(rateInput)
+        val rateInvalid = rateInput.isNotBlank() && parsedRate == null
+        val effValid = UiValidators.isValidIsoDate(effInput)
+
+        KarkhanaSheet(title = s.updateWage, onDismiss = { if (!savingWage) showWageDialog = false }) {
+            OutlinedTextField(
+                value = rateInput, onValueChange = { rateInput = it },
+                label = { Text(s.dailyWage) },
+                isError = rateInvalid,
+                supportingText = if (rateInvalid) ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) }) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = effInput, onValueChange = { effInput = it },
+                    label = { Text(s.effectiveFrom) },
+                    placeholder = { Text("YYYY-MM-DD") },
+                    isError = !effValid,
+                    singleLine = true, modifier = Modifier.weight(1f)
+                )
+                OutlinedIconButton(onClick = { showDatePicker = true }, modifier = Modifier.size(52.dp)) {
+                    Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate900)
+                }
+            }
+            if (!effValid) {
+                Text(s.invalidDate, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Red700)
+            }
+            Button(
+                onClick = {
+                    val p = parsedRate ?: return@Button
+                    if (savingWage) return@Button
+                    savingWage = true
+                    vm.addWageRate(
+                        workerId, p, effInput.trim(),
+                        onError = {
+                            savingWage = false
+                            scope.launch { snackbar.showSnackbar(s.actionFailed) }
+                        },
+                        onDone = {
+                            showWageDialog = false
+                        }
+                    )
+                },
+                enabled = parsedRate != null && effValid && !savingWage,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (savingWage) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (showDatePicker) {
+            KarkhanaDatePickerDialog(
+                initialDateIso = if (effValid) effInput else DateUtil.todayIso(),
+                onPicked = { effInput = it },
+                onDismiss = { showDatePicker = false }
+            )
+        }
+    }
+
+    if (showAdvanceSheet) {
+        PaymentFormSheet(
+            state = state,
+            defaultSiteId = worker.currentSiteId ?: state.activeRealSites.firstOrNull()?.id,
+            defaultWorkerId = worker.id,
+            defaultCategory = PaymentCategory.WORKER_ADVANCE,
+            onSave = { p ->
+                vm.savePayment(p)
+                showAdvanceSheet = false
+            },
+            onDismiss = { showAdvanceSheet = false }
+        )
+    }
+
+    editPaymentId?.let { pid ->
+        val existing = state.payments.firstOrNull { it.id == pid }
+        if (existing == null) {
+            editPaymentId = null
+        } else {
+            PaymentFormSheet(
+                state = state,
+                defaultSiteId = existing.siteId,
+                defaultWorkerId = existing.workerId,
+                existing = existing,
+                onSave = { updated ->
+                    vm.savePayment(updated)
+                    editPaymentId = null
+                },
+                onDismiss = { editPaymentId = null }
+            )
+        }
+    }
+
+    if (showDeleteConfirm) {
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = s.confirmDeleteWorkerWarn,
+            confirmLabel = s.delete,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                showDeleteConfirm = false
+                deleting = true
+                vm.deleteWorker(
+                    worker,
+                    onError = {
+                        deleting = false
+                        scope.launch { snackbar.showSnackbar(s.actionFailed) }
+                    },
+                    onDone = { onBack() }
+                )
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+}
+
+@Composable
+private fun AttendanceBigBtn(
+    label: String,
+    selected: Boolean,
+    fg: Color,
+    bg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            }
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) fg else bg,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, fg)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
+            Text(
+                label,
+                color = if (selected) Color.White else fg,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                lineHeight = 18.sp
+            )
+        }
+    }
+}

@@ -1,0 +1,313 @@
+package com.karkhana.app.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.karkhana.app.data.db.KarkhanaDatabase
+import com.karkhana.app.ui.components.*
+import com.karkhana.app.ui.state.KarkhanaUiState
+import com.karkhana.app.ui.state.KarkhanaViewModel
+import com.karkhana.app.ui.strings.AppLang
+import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.util.BackupManager
+import com.karkhana.app.util.DateUtil
+import com.karkhana.app.util.PhotoStore
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: KarkhanaUiState,
+    vm: KarkhanaViewModel,
+    onBack: () -> Unit
+) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var newRoleTag by rememberSaveable { mutableStateOf("") }
+    var newPaidByTag by rememberSaveable { mutableStateOf("") }
+    var pendingRestoreUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeleteRoleTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeletePaidByTag by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val busy = state.isExportingBackup || state.isRestoringBackup
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUriStr = uri.toString()
+        }
+    }
+
+    val dbSizeKb = remember(state.sites, state.payments, state.attendance) {
+        (context.getDatabasePath(KarkhanaDatabase.DB_NAME).length() / 1024L).coerceAtLeast(1L)
+    }
+    val photoSizeMb = remember(state.workers, state.machines, state.payments) {
+        String.format(Locale.US, "%.2f MB", PhotoStore.totalPhotoBytes(context) / (1024.0 * 1024.0))
+    }
+
+    Scaffold(
+        containerColor = KarkhanaColors.SurfaceBg,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = { KarkhanaTopBar(title = s.settings, onBack = onBack) }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 40.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Language Toggle
+            item {
+                KarkhanaCard {
+                    Text(s.language, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = state.lang == AppLang.EN,
+                            onClick = { vm.setLang(AppLang.EN) },
+                            leadingIcon = if (state.lang == AppLang.EN) {
+                                { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            label = { Text("English", fontWeight = FontWeight.Bold) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        )
+                        FilterChip(
+                            selected = state.lang == AppLang.HI,
+                            onClick = { vm.setLang(AppLang.HI) },
+                            leadingIcon = if (state.lang == AppLang.HI) {
+                                { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            label = { Text("हिन्दी (Hindi)", fontWeight = FontWeight.Bold) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
+
+            // Offline Backup & Restore (.zip)
+            item {
+                KarkhanaCard {
+                    Text(s.backupRestoreTitle, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(s.backupDesc, style = MaterialTheme.typography.bodyMedium)
+                    if (state.lastBackupMs > 0L) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${s.lastBackup}: ${DateUtil.formatDateTime(state.lastBackupMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = KarkhanaColors.Green700
+                        )
+                    }
+                    if (busy) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                            Text(s.loading, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            vm.exportBackup { ok, file ->
+                                if (ok && file != null) {
+                                    val shared = BackupManager.shareZip(context, file)
+                                    scope.launch {
+                                        snackbar.showSnackbar(if (shared) s.backupCreatedShare else s.shareError)
+                                    }
+                                } else {
+                                    scope.launch { snackbar.showSnackbar(s.backupFailed) }
+                                }
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                    ) {
+                        Icon(AppIcons.Backup, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.backupZip, maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                            }.onFailure {
+                                scope.launch { snackbar.showSnackbar(s.restoreFailed) }
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Icon(AppIcons.Restore, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(s.restoreZip)
+                    }
+                }
+            }
+
+            // Custom Role Tags
+            item {
+                KarkhanaCard {
+                    Text(s.roleTagsLabel, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.roleTags.forEach { tag ->
+                            InputChip(
+                                selected = false,
+                                onClick = { pendingDeleteRoleTag = tag },
+                                label = { Text(tag) },
+                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(14.dp)) },
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newRoleTag,
+                            onValueChange = { newRoleTag = it },
+                            label = { Text(s.addTagHint) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (newRoleTag.isNotBlank()) {
+                                    vm.addRoleTag(newRoleTag)
+                                    newRoleTag = ""
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 50.dp)
+                        ) { Text("+", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
+            // Custom Paid By Tags
+            item {
+                KarkhanaCard {
+                    Text(s.paidByTagsLabel, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.paidByTags.forEach { tag ->
+                            InputChip(
+                                selected = false,
+                                onClick = { pendingDeletePaidByTag = tag },
+                                label = { Text(tag) },
+                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(14.dp)) },
+                                modifier = Modifier.heightIn(min = 44.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newPaidByTag,
+                            onValueChange = { newPaidByTag = it },
+                            label = { Text(s.addTagHint) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (newPaidByTag.isNotBlank()) {
+                                    vm.addPaidByTag(newPaidByTag)
+                                    newPaidByTag = ""
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 50.dp)
+                        ) { Text("+", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+
+            // Storage & About
+            item {
+                KarkhanaCard(contentPadding = 12.dp) {
+                    Text(s.storageUsed, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${s.databaseLabel}: $dbSizeKb KB  •  ${s.photosLabel}: $photoSizeMb", style = MaterialTheme.typography.bodyMedium)
+                    Text("${s.appName} v1.0.0 • ${s.offlineBadge}", style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                }
+            }
+        }
+    }
+
+    pendingRestoreUriStr?.let { uriStr ->
+        ConfirmDeleteDialog(
+            title = s.restoreZip,
+            message = s.confirmRestore,
+            confirmLabel = s.restore,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                pendingRestoreUriStr = null
+                val uri = runCatching { android.net.Uri.parse(uriStr) }.getOrNull()
+                if (uri != null) {
+                    vm.restoreBackup(uri) { ok ->
+                        scope.launch {
+                            snackbar.showSnackbar(if (ok) s.restoreSuccess else s.restoreFailed)
+                        }
+                    }
+                } else {
+                    scope.launch { snackbar.showSnackbar(s.restoreFailed) }
+                }
+            },
+            onDismiss = { pendingRestoreUriStr = null }
+        )
+    }
+
+    pendingDeleteRoleTag?.let { tag ->
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = "${s.deleteTagConfirm} ($tag)",
+            confirmLabel = s.remove,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                pendingDeleteRoleTag = null
+                vm.removeRoleTag(tag)
+            },
+            onDismiss = { pendingDeleteRoleTag = null }
+        )
+    }
+
+    pendingDeletePaidByTag?.let { tag ->
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = "${s.deleteTagConfirm} ($tag)",
+            confirmLabel = s.remove,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                pendingDeletePaidByTag = null
+                vm.removePaidByTag(tag)
+            },
+            onDismiss = { pendingDeletePaidByTag = null }
+        )
+    }
+}

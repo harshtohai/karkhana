@@ -1,0 +1,1058 @@
+package com.karkhana.app.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.karkhana.app.data.db.*
+import com.karkhana.app.ui.components.*
+import com.karkhana.app.ui.state.KarkhanaUiState
+import com.karkhana.app.ui.state.KarkhanaViewModel
+import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.util.DateUtil
+import com.karkhana.app.util.MoneyUtil
+import com.karkhana.app.util.ReportExporter
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SiteDetailScreen(
+    siteId: Long,
+    state: KarkhanaUiState,
+    vm: KarkhanaViewModel,
+    onBack: () -> Unit,
+    onOpenWorker: (Long) -> Unit,
+    onOpenMachine: (Long) -> Unit
+) {
+    val s = LocalStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var deleting by remember { mutableStateOf(false) }
+
+    val site = state.sites.firstOrNull { it.id == siteId }
+    if (site == null) {
+        Scaffold(topBar = { KarkhanaTopBar(title = s.sites, onBack = onBack) }) { p ->
+            Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
+                if (!deleting && state.isLoaded) Text(s.notFound)
+                else CircularProgressIndicator()
+            }
+        }
+        return
+    }
+
+    // Bug fix: open Godown on tab 0 (Machines), not tab 1 (Info)!
+    var selectedTab by rememberSaveable(siteId) { mutableIntStateOf(0) }
+    var attDate by rememberSaveable(siteId) { mutableStateOf(DateUtil.todayIso()) }
+    var showAttDatePicker by rememberSaveable { mutableStateOf(false) }
+
+    var showAddWorker by rememberSaveable { mutableStateOf(false) }
+    var showAddMachine by rememberSaveable { mutableStateOf(false) }
+    var moveTargetMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAddConsumable by rememberSaveable { mutableStateOf(false) }
+    var logConsumableId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var logConsumableDir by rememberSaveable { mutableStateOf(ConsumableDirection.ADDED) }
+    var deleteConsumableId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAddPayment by rememberSaveable { mutableStateOf(false) }
+    var editPaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showEditSite by rememberSaveable { mutableStateOf(false) }
+    var showDeleteSite by rememberSaveable { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+
+    val siteWorkers = remember(state.workers, siteId) { state.workers.filter { it.currentSiteId == siteId } }
+    val siteMachines = remember(state.machines, siteId) { state.machines.filter { it.currentSiteId == siteId } }
+    val siteConsumables = remember(state.consumables, state.consumableLogs, siteId) {
+        state.consumables.filter { it.siteId == siteId }.map { it to state.consumableBalance(it.id) }
+    }
+    val sitePayments = remember(state.payments, siteId) { state.payments.filter { it.siteId == siteId } }
+    val fin = remember(state.attendance, state.payments, siteId) { vm.siteFinancials(siteId, state) }
+    val ledgerByWorker = remember(state.attendance, state.payments, siteWorkers) {
+        siteWorkers.associate { it.id to vm.workerLedger(it.id, null, state) }
+    }
+
+    val tabs = if (site.isGodown) {
+        listOf(s.machines, s.info)
+    } else {
+        listOf(s.workers, s.machines, s.hisab, s.info)
+    }
+    val effectiveTab = selectedTab.coerceIn(0, tabs.lastIndex)
+
+    Scaffold(
+        containerColor = KarkhanaColors.SurfaceBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column {
+                KarkhanaTopBar(
+                    title = if (site.isGodown) s.godown else site.name,
+                    subtitle = if (site.isGodown) "${siteMachines.size} ${s.machines}" else site.workType.ifBlank { site.location },
+                    onBack = onBack,
+                    actions = {
+                        if (!site.isGodown) {
+                            IconButton(onClick = { showEditSite = true }, modifier = Modifier.size(48.dp)) {
+                                Icon(AppIcons.Edit, s.editSite, tint = Color.White)
+                            }
+                        }
+                    }
+                )
+                TabRow(
+                    selectedTabIndex = effectiveTab,
+                    containerColor = Color.White,
+                    contentColor = KarkhanaColors.Slate900
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        Tab(
+                            selected = effectiveTab == idx,
+                            onClick = { selectedTab = idx },
+                            text = {
+                                Text(
+                                    label,
+                                    fontWeight = if (effectiveTab == idx) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            val fabConfig: Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>? = when {
+                site.isGodown && effectiveTab == 0 -> Triple(s.addMachine, AppIcons.Add) { showAddMachine = true }
+                !site.isGodown && effectiveTab == 0 -> Triple(s.addWorker, AppIcons.Add) { showAddWorker = true }
+                !site.isGodown && effectiveTab == 1 -> Triple(s.addMachine, AppIcons.Add) { showAddMachine = true }
+                !site.isGodown && effectiveTab == 2 -> Triple(s.addPayment, AppIcons.Add) { showAddPayment = true }
+                else -> null
+            }
+            fabConfig?.let { (label, icon, act) ->
+                ExtendedFloatingActionButton(
+                    onClick = act,
+                    containerColor = KarkhanaColors.Amber600,
+                    contentColor = KarkhanaColors.Slate900,
+                    icon = { Icon(icon, null) },
+                    text = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                )
+            }
+        }
+    ) { padding ->
+        val contentTabKey = if (site.isGodown) (if (effectiveTab == 0) "machines" else "info")
+        else when (effectiveTab) {
+            0 -> "workers"
+            1 -> "machines"
+            2 -> "hisab"
+            else -> "info"
+        }
+
+        when (contentTabKey) {
+            // ==================== TAB 1: WORKERS & 1-TAP ATTENDANCE ====================
+            "workers" -> {
+                val attByWorker = remember(state.attendance, attDate) {
+                    state.attendance.filter { it.date == attDate }.associateBy { it.workerId }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        KarkhanaCard(contentPadding = 10.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                IconButton(
+                                    onClick = { attDate = DateUtil.shiftDateIso(attDate, -1) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(AppIcons.ChevronLeft, s.prev)
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { showAttDatePicker = true }
+                                        .padding(vertical = 4.dp, horizontal = 6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                        Text(
+                                            when (attDate) {
+                                                DateUtil.todayIso() -> "${s.today} • ${DateUtil.formatShort(attDate)}"
+                                                DateUtil.yesterdayIso() -> "${s.yesterday} • ${DateUtil.formatShort(attDate)}"
+                                                else -> DateUtil.formatDisplay(attDate)
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    val pCount = siteWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
+                                    val hCount = siteWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
+                                    Text(
+                                        "${s.presentShort}: $pCount  •  ${s.halfShort}: $hCount  /  ${siteWorkers.size}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = KarkhanaColors.Slate600
+                                    )
+                                    if (UiValidators.isFutureIsoDate(attDate)) {
+                                        Text(
+                                            s.futureDateWarn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KarkhanaColors.Amber700
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { attDate = DateUtil.shiftDateIso(attDate, 1) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(AppIcons.ChevronRight, s.next)
+                                }
+                            }
+                            if (siteWorkers.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    if (attDate != DateUtil.todayIso()) {
+                                        OutlinedButton(
+                                            onClick = { attDate = DateUtil.todayIso() },
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                        ) { Text(s.today, maxLines = 1) }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val capturedDate = attDate
+                                            vm.markAllPresent(
+                                                siteWorkers, siteId, capturedDate,
+                                                onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                                onDoneWithNewlyMarked = { newlyMarked ->
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        val res = snackbarHostState.showSnackbar(
+                                                            message = s.attendanceSaved,
+                                                            actionLabel = if (newlyMarked.isNotEmpty()) s.undo else null,
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) {
+                                                            vm.undoMarkAllPresent(newlyMarked, capturedDate)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = KarkhanaColors.Slate900,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(s.markAllPresent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (siteWorkers.isEmpty()) {
+                        item {
+                            EmptyState(AppIcons.Workers, s.noWorkersYet, s.addWorker) { showAddWorker = true }
+                        }
+                    } else {
+                        items(siteWorkers, key = { it.id }) { worker ->
+                            val att = attByWorker[worker.id]
+                            val wage = state.latestWagePaise(worker.id)
+                            val ledger = ledgerByWorker[worker.id] ?: com.karkhana.app.data.repository.WorkerLedgerSummary()
+                            KarkhanaCard(onClick = { onOpenWorker(worker.id) }, contentPadding = 12.dp) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    LocalPhotoImage(
+                                        photoPath = worker.photoPath,
+                                        fallbackIcon = AppIcons.Person,
+                                        modifier = Modifier.size(50.dp),
+                                        isCircular = true
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(worker.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
+                                            Text("${MoneyUtil.formatPaise(wage)}${s.perDay}", style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate600)
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(s.pendingLabel, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                        TabularMoneyText(
+                                            MoneyUtil.formatPaise(ledger.balanceDuePaise),
+                                            color = if (ledger.balanceDuePaise > 0) KarkhanaColors.Amber700 else KarkhanaColors.Green700,
+                                            fontSizeSp = 14
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                // 1-tap attendance pills (48dp+ thumb target, balanced weights for Hindi labels)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AttPill(
+                                        label = "${s.presentShort} • ${s.present}",
+                                        selected = att?.status == AttendanceStatus.PRESENT,
+                                        fg = KarkhanaColors.Green700,
+                                        bg = KarkhanaColors.Green100,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        val capturedDate = attDate
+                                        vm.markAttendance(
+                                            worker.id, siteId, capturedDate, AttendanceStatus.PRESENT,
+                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onSavedWithUndo = { prev ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val res = snackbarHostState.showSnackbar("${worker.name}: ${s.present}", actionLabel = s.undo, duration = SnackbarDuration.Short)
+                                                    if (res == SnackbarResult.ActionPerformed) vm.undoAttendance(prev, worker.id, capturedDate)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    AttPill(
+                                        label = s.halfShort,
+                                        selected = att?.status == AttendanceStatus.HALF_DAY,
+                                        fg = KarkhanaColors.Amber700,
+                                        bg = KarkhanaColors.Amber100,
+                                        modifier = Modifier.weight(0.62f)
+                                    ) {
+                                        val capturedDate = attDate
+                                        vm.markAttendance(
+                                            worker.id, siteId, capturedDate, AttendanceStatus.HALF_DAY,
+                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onSavedWithUndo = { prev ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val res = snackbarHostState.showSnackbar("${worker.name}: ${s.halfDay}", actionLabel = s.undo, duration = SnackbarDuration.Short)
+                                                    if (res == SnackbarResult.ActionPerformed) vm.undoAttendance(prev, worker.id, capturedDate)
+                                                }
+                                            }
+                                        )
+                                    }
+                                    AttPill(
+                                        label = "${s.absentShort} • ${s.absent}",
+                                        selected = att?.status == AttendanceStatus.ABSENT,
+                                        fg = KarkhanaColors.Red700,
+                                        bg = KarkhanaColors.Red100,
+                                        modifier = Modifier.weight(1.1f)
+                                    ) {
+                                        val capturedDate = attDate
+                                        vm.markAttendance(
+                                            worker.id, siteId, capturedDate, AttendanceStatus.ABSENT,
+                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onSavedWithUndo = { prev ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val res = snackbarHostState.showSnackbar("${worker.name}: ${s.absent}", actionLabel = s.undo, duration = SnackbarDuration.Short)
+                                                    if (res == SnackbarResult.ActionPerformed) vm.undoAttendance(prev, worker.id, capturedDate)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================== TAB 2: MACHINES & CONSUMABLES ====================
+            "machines" -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        Text("${s.machines} (${siteMachines.size})", style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (siteMachines.isEmpty()) {
+                        item {
+                            EmptyState(AppIcons.Wrench, s.noMachinesYet, s.addMachine) { showAddMachine = true }
+                        }
+                    } else {
+                        items(siteMachines, key = { "m_${it.id}" }) { m ->
+                            val (label, fg, bg) = machineStateStyle(m.state, s)
+                            KarkhanaCard(onClick = { onOpenMachine(m.id) }) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    LocalPhotoImage(
+                                        photoPath = m.photoPath,
+                                        fallbackIcon = AppIcons.Wrench,
+                                        modifier = Modifier.size(60.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(m.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            listOf(m.typeTag, m.serialNo).filter { it.isNotBlank() }.joinToString(" • "),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        StatusPill(label, fg, bg)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { moveTargetMachineId = m.id },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) {
+                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!site.isGodown) {
+                        item {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    s.consumables,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { showAddConsumable = true },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(AppIcons.Add, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(s.addConsumable, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (siteConsumables.isEmpty()) {
+                            item {
+                                Text(s.noConsumablesYet, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        } else {
+                            items(siteConsumables, key = { "c_${it.first.id}" }) { (item, triple) ->
+                                val (added, used, left) = triple
+                                KarkhanaCard(contentPadding = 12.dp) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${s.added}: ${MoneyUtil.formatQty(added)} ${item.unit}  •  ${s.used}: ${MoneyUtil.formatQty(used)} ${item.unit}",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(s.left, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                            Text(
+                                                "${MoneyUtil.formatQty(left)} ${item.unit}",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = if (left <= 0.0) KarkhanaColors.Red700 else KarkhanaColors.Green700
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { deleteConsumableId = item.id },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                logConsumableId = item.id
+                                                logConsumableDir = ConsumableDirection.ADDED
+                                            },
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                        ) { Text("+ ${s.added}", color = KarkhanaColors.Green700, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                        OutlinedButton(
+                                            onClick = {
+                                                logConsumableId = item.id
+                                                logConsumableDir = ConsumableDirection.USED
+                                            },
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                        ) { Text("− ${s.used}", color = KarkhanaColors.Red700, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==================== TAB 3: HISAB (MONEY & PAYMENT LABELS) ====================
+            "hisab" -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        KarkhanaCard(bgColor = KarkhanaColors.Slate900, borderColor = KarkhanaColors.Slate900) {
+                            Text(s.profitLoss, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate300)
+                            TabularMoneyText(
+                                MoneyUtil.formatPaise(fin.profitLossPaise, true),
+                                color = if (fin.profitLossPaise >= 0) KarkhanaColors.Green100 else KarkhanaColors.Red100,
+                                fontSizeSp = 26
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(s.returnsIncome, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText(MoneyUtil.formatPaise(fin.returnsInPaise), color = KarkhanaColors.Green100, fontSizeSp = 15)
+                                }
+                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                    Text(s.totalCommitted, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText(MoneyUtil.formatPaise(fin.totalCommittedSpentPaise), color = KarkhanaColors.Amber100, fontSizeSp = 15)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        KarkhanaCard(contentPadding = 12.dp) {
+                            FinRow(s.wagesEarned, MoneyUtil.formatPaise(fin.wagesEarnedPaise), KarkhanaColors.Slate900)
+                            FinRow(s.actuallyPaid, MoneyUtil.formatPaise(fin.workerPaidPaise), KarkhanaColors.Slate600)
+                            FinRow(s.workerPendingDue, MoneyUtil.formatPaise(fin.workerPendingDuePaise), KarkhanaColors.Amber700, bold = true)
+                            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = KarkhanaColors.Slate200)
+                            FinRow(s.otherExpenses, MoneyUtil.formatPaise(fin.otherExpensesPaise), KarkhanaColors.Red700)
+                            FinRow(s.actualCashOut, MoneyUtil.formatPaise(fin.actualCashOutPaise), KarkhanaColors.Slate600)
+                            FinRow(s.cashInHand, MoneyUtil.formatPaise(fin.cashInHandPaise, true), if (fin.cashInHandPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700, bold = true)
+                        }
+                    }
+
+                    item {
+                        KarkhanaCard(contentPadding = 12.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    s.shareSiteReport,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (exporting) return@OutlinedButton
+                                        exporting = true
+                                        scope.launch {
+                                            runCatching {
+                                                val file = ReportExporter.exportSiteReport(
+                                                    context, site, fin, siteMachines,
+                                                    state.siteConsumableBalances(siteId), sitePayments, ReportExporter.Format.PDF
+                                                )
+                                                ReportExporter.shareFile(context, file, "application/pdf", s.shareSiteReport)
+                                            }.onSuccess { shared ->
+                                                if (!shared) snackbarHostState.showSnackbar(s.shareError)
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar(s.shareError)
+                                            }
+                                            exporting = false
+                                        }
+                                    },
+                                    enabled = !exporting,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                ) {
+                                    Icon(AppIcons.Share, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(s.sharePdf, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (exporting) return@OutlinedButton
+                                        exporting = true
+                                        scope.launch {
+                                            runCatching {
+                                                val file = ReportExporter.exportSiteReport(
+                                                    context, site, fin, siteMachines,
+                                                    state.siteConsumableBalances(siteId), sitePayments, ReportExporter.Format.PNG
+                                                )
+                                                ReportExporter.shareFile(context, file, "image/png", s.shareSiteReport)
+                                            }.onSuccess { shared ->
+                                                if (!shared) snackbarHostState.showSnackbar(s.shareError)
+                                            }.onFailure {
+                                                snackbarHostState.showSnackbar(s.shareError)
+                                            }
+                                            exporting = false
+                                        }
+                                    },
+                                    enabled = !exporting,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp)
+                                ) {
+                                    Icon(AppIcons.Gallery, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(s.shareImage, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    if (sitePayments.isEmpty()) {
+                        item {
+                            EmptyState(AppIcons.Rupee, s.noPaymentsYet, s.addPayment) { showAddPayment = true }
+                        }
+                    } else {
+                        items(sitePayments, key = { it.id }) { p ->
+                            PaymentListCard(
+                                p = p,
+                                state = state,
+                                onEdit = { editPaymentId = p.id },
+                                onDelete = {
+                                    vm.deletePayment(
+                                        p,
+                                        onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ==================== TAB 4: INFO & WORK STATUS ====================
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        KarkhanaCard {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LocalPhotoImage(
+                                    photoPath = site.photoPath,
+                                    fallbackIcon = if (site.isGodown) AppIcons.Warehouse else AppIcons.Site,
+                                    modifier = Modifier.size(72.dp),
+                                    sizePx = 320,
+                                    contentDescription = if (site.isGodown) s.godown else site.name
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(if (site.isGodown) s.godown else site.name, style = MaterialTheme.typography.titleLarge)
+                                    val (lbl, fg, bg) = siteStatusStyle(site.status, s)
+                                    StatusPill(lbl, fg, bg)
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            if (site.workType.isNotBlank()) InfoRow(s.workType, site.workType)
+                            if (site.location.isNotBlank()) InfoRow(s.location, site.location)
+                            if (site.clientName.isNotBlank()) InfoRow(s.clientName, site.clientName)
+                            if (site.clientPhone.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            runCatching {
+                                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${site.clientPhone}"))
+                                                context.startActivity(intent)
+                                            }
+                                        }
+                                        .padding(vertical = 2.dp)
+                                ) {
+                                    Text(s.clientPhone, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(AppIcons.Phone, null, tint = KarkhanaColors.Blue700, modifier = Modifier.size(16.dp))
+                                        Text(site.clientPhone, style = MaterialTheme.typography.bodyLarge, color = KarkhanaColors.Blue700)
+                                    }
+                                }
+                            }
+                            if (site.notes.isNotBlank()) InfoRow(s.notes, site.notes)
+                        }
+                    }
+                    if (!site.isGodown) {
+                        item {
+                            KarkhanaCard(contentPadding = 12.dp) {
+                                Text(s.changeStatus, style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(8.dp))
+                                ChipSelectRow(
+                                    items = SiteStatus.ALL,
+                                    selected = site.status,
+                                    labelMapper = { siteStatusStyle(it, s).first },
+                                    onSelect = { newSt -> vm.saveSite(site.copy(status = newSt)) }
+                                )
+                            }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = { showDeleteSite = true },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = KarkhanaColors.Red700)
+                            ) {
+                                Icon(AppIcons.Delete, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("${s.delete} ${site.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAttDatePicker) {
+        KarkhanaDatePickerDialog(
+            initialDateIso = attDate,
+            onPicked = { attDate = it },
+            onDismiss = { showAttDatePicker = false }
+        )
+    }
+
+    // Bottom sheets
+    if (showAddWorker) {
+        WorkerFormSheet(
+            existing = null, state = state, defaultSiteId = siteId,
+            onSave = { name, phone, role, photo, sid, wage, eff ->
+                vm.saveWorker(null, name, phone, role, photo, sid, wage, eff)
+                showAddWorker = false
+            },
+            onDismiss = { showAddWorker = false }
+        )
+    }
+    if (showAddMachine) {
+        MachineFormSheet(
+            existing = null, state = state, defaultSiteId = siteId,
+            onSave = { name, type, serial, st, loc, photo, notes ->
+                vm.saveMachine(null, name, type, serial, st, loc, photo, notes)
+                showAddMachine = false
+            },
+            onDismiss = { showAddMachine = false }
+        )
+    }
+    moveTargetMachineId?.let { id ->
+        val m = state.machines.firstOrNull { it.id == id }
+        if (m == null) {
+            moveTargetMachineId = null
+        } else {
+            MoveMachineSheet(
+                machine = m, state = state,
+                onMove = { to, st, note, photo ->
+                    vm.moveMachine(m, to, st, note, photo)
+                    moveTargetMachineId = null
+                },
+                onDismiss = { moveTargetMachineId = null }
+            )
+        }
+    }
+    if (showAddConsumable) {
+        AddConsumableSheet(
+            state = state,
+            onSave = { name, unit, qty, cost, mode, party, num, paidBy ->
+                vm.addConsumable(siteId, name, unit, qty, cost, mode, party, num, paidBy)
+                showAddConsumable = false
+            },
+            onDismiss = { showAddConsumable = false }
+        )
+    }
+    logConsumableId?.let { cid ->
+        val item = state.consumables.firstOrNull { it.id == cid }
+        if (item == null) {
+            logConsumableId = null
+        } else {
+            val stockLeft = state.consumableBalance(item.id).third
+            ConsumableLogSheet(
+                consumable = item,
+                direction = logConsumableDir,
+                state = state,
+                currentStockLeft = stockLeft,
+                onSave = { qty, note, cost, mode, party, num, paidBy ->
+                    vm.logConsumable(item, logConsumableDir, qty, note, cost, mode, party, num, paidBy)
+                    logConsumableId = null
+                },
+                onDismiss = { logConsumableId = null }
+            )
+        }
+    }
+    deleteConsumableId?.let { cid ->
+        val item = state.consumables.firstOrNull { it.id == cid }
+        if (item == null) {
+            deleteConsumableId = null
+        } else {
+            ConfirmDeleteDialog(
+                title = s.delete,
+                message = "${s.confirmDelete} (${item.name})",
+                confirmLabel = s.delete,
+                cancelLabel = s.cancel,
+                onConfirm = {
+                    deleteConsumableId = null
+                    vm.deleteConsumable(
+                        item,
+                        onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
+                    )
+                },
+                onDismiss = { deleteConsumableId = null }
+            )
+        }
+    }
+    if (showAddPayment) {
+        PaymentFormSheet(
+            state = state, defaultSiteId = siteId,
+            onSave = { p ->
+                vm.savePayment(p)
+                showAddPayment = false
+            },
+            onDismiss = { showAddPayment = false }
+        )
+    }
+    editPaymentId?.let { pid ->
+        val existing = state.payments.firstOrNull { it.id == pid }
+        if (existing == null) {
+            editPaymentId = null
+        } else {
+            PaymentFormSheet(
+                state = state,
+                defaultSiteId = existing.siteId,
+                defaultWorkerId = existing.workerId,
+                existing = existing,
+                onSave = { updated ->
+                    vm.savePayment(updated)
+                    editPaymentId = null
+                },
+                onDismiss = { editPaymentId = null }
+            )
+        }
+    }
+    if (showEditSite) {
+        SiteFormSheet(
+            existing = site,
+            onSave = { updated ->
+                vm.saveSite(updated)
+                showEditSite = false
+            },
+            onDismiss = { showEditSite = false }
+        )
+    }
+    if (showDeleteSite) {
+        val hasHistory = state.siteHasHistory(site.id)
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = if (hasHistory) s.cantDeleteSiteHasHistory else s.confirmDeleteSiteWarn,
+            confirmLabel = s.delete,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                showDeleteSite = false
+                if (hasHistory) {
+                    scope.launch { snackbarHostState.showSnackbar(s.cantDeleteSiteHasHistory) }
+                    return@ConfirmDeleteDialog
+                }
+                deleting = true
+                vm.deleteSite(
+                    site,
+                    onError = {
+                        deleting = false
+                        scope.launch { snackbarHostState.showSnackbar(s.cantDeleteSiteHasHistory) }
+                    },
+                    onDone = { onBack() }
+                )
+            },
+            onDismiss = { showDeleteSite = false }
+        )
+    }
+}
+
+@Composable
+private fun AttPill(
+    label: String,
+    selected: Boolean,
+    fg: Color,
+    bg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) fg else bg)
+            .border(1.2.dp, if (selected) fg else fg.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (selected) Color.White else fg,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun FinRow(label: String, value: String, valueColor: Color, bold: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.width(8.dp))
+        TabularMoneyText(
+            value,
+            color = valueColor,
+            fontSizeSp = if (bold) 16 else 14,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PaymentListCard(
+    p: PaymentEntity,
+    state: KarkhanaUiState,
+    onEdit: (() -> Unit)? = null,
+    onDelete: () -> Unit
+) {
+    val s = LocalStrings.current
+    val isIn = p.direction == PaymentDirection.IN
+    val amountColor = if (isIn) KarkhanaColors.Green700 else KarkhanaColors.Red700
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    KarkhanaCard(contentPadding = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isIn) KarkhanaColors.Green100 else KarkhanaColors.Red100),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isIn) AppIcons.ArrowDownLeft else AppIcons.ArrowUpRight,
+                    null,
+                    tint = amountColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(paymentCategoryLabel(p.category, s), style = MaterialTheme.typography.titleSmall)
+                val who = listOf(p.partyName, p.partyNumber).filter { it.isNotBlank() }.joinToString(" • ")
+                if (who.isNotBlank()) {
+                    Text(who, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp))
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    StatusPill(paymentModeLabel(p.mode, s), KarkhanaColors.Slate900, KarkhanaColors.Gray100)
+                    StatusPill(p.paidByTag, KarkhanaColors.Amber700, KarkhanaColors.Amber50)
+                    Text(
+                        DateUtil.formatShort(p.date),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KarkhanaColors.Slate600,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
+                if (p.refNote.isNotBlank()) {
+                    Text(p.refNote, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = KarkhanaColors.Slate600)
+                }
+                if (p.receiptPhotoPath != null) {
+                    Spacer(Modifier.height(4.dp))
+                    LocalPhotoImage(
+                        photoPath = p.receiptPhotoPath,
+                        fallbackIcon = AppIcons.Gallery,
+                        modifier = Modifier.size(60.dp),
+                        contentDescription = s.receiptPhoto
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                TabularMoneyText(
+                    (if (isIn) "+" else "-") + MoneyUtil.formatPaise(p.amountPaise),
+                    color = amountColor,
+                    fontSizeSp = 15
+                )
+                Row {
+                    if (onEdit != null) {
+                        IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                            Icon(AppIcons.Edit, s.editPayment, tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        val isLinked = state.hasLinkedConsumableLog(p.id)
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = if (isLinked) "${s.confirmDelete}\n\n${s.deletePaymentLinkedWarn}" else s.confirmDelete,
+            confirmLabel = s.delete,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+}
