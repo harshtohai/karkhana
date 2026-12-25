@@ -9,12 +9,11 @@
 
 ## Download
 
-- **Direct APK Download (`v1.2.0`, ~1.52 MB):** [karkhana-v1.2.0.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.0/karkhana-v1.2.0.apk)
+- **Direct APK Download (`v1.2.1`, ~1.52 MB):** [karkhana-v1.2.1.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.1/karkhana-v1.2.1.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `a17ff78722531a4be40dcd0f98a161749ae010f5bbaa577d5320d61f87776e31`
-- **Signing note:** `v1.2.0` is signed with a debug key for direct sideload testing.
+- **Signing note:** `v1.2.1` is signed with a debug key for direct sideload testing.
 
 ---
 
@@ -23,8 +22,8 @@
 - **Minimalist Dual-Polarity Bento UI (`DESIGN.md`)**
   - Matte Paper light mode (`#F1F1F1` / `#FFFFFF`) and Carbon Obsidian dark mode (`#0E0E0E` / `#1B1B1B`) with **Volt Lime** (`#C6F432`), **Signal Vermilion** (`#FF4520`), **Fresh Mint** (`#19C35A`), and **Utility Sky** (`#2589FF`) signal accents.
   - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), live rounded search bar, full-pill segmented tabs, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`**).
-- **Site Activity Cards, Heatmap & Elapsed Time**
-  - Each site card shows 3 rounded stat sub-tiles (`Workers`, `Machines`, `Profit / Loss`), a **7×12 attendance activity heatmap**, and 1-tap **`Workers` / `Money` / `Photos`** footer buttons.
+- **Site Activity Cards & Elapsed Time**
+  - Each site card shows 3 rounded stat sub-tiles (`Workers`, `Machines`, `Profit / Loss`) and 1-tap **`Workers` / `Money` / `Photos`** footer buttons.
   - Profit/Loss stays **site-based** by default; combined totals live under the **`Overall`** tab.
   - Visiting any site shows its **status**, **days running since start**, and a quick jump to its **Work Photos**.
   - Permanent built-in **`Godown / Store` (`गोदाम / स्टोर`)** location for storing idle machines, plus history protection against accidental deletes.
@@ -52,7 +51,7 @@
 ```text
 karkhana/
 ├── AGENTS.md                        # Guide & invariants for AI coding agents
-├── DESIGN.md                        # Minimalist dual-polarity Bento & heatmap design system
+├── DESIGN.md                        # Minimalist dual-polarity Bento design system
 ├── README.md
 ├── LICENSE
 ├── docs/

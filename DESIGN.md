@@ -176,7 +176,7 @@ Used for **Site Cards**, **Site Hisab**, and **Machine Summary**:
 
 ---
 
-## 8. Format, Layout Rhythm & Typography (Feed & Heatmap Pattern)
+## 8. Format, Layout Rhythm & Typography (Feed Card Pattern)
 
 Combines the **Matte Paper / Carbon Obsidian + Signal Accent** tokens above with the scannable **card-feed format and typography** of our second reference:
 
@@ -193,10 +193,6 @@ Combines the **Matte Paper / Carbon Obsidian + Signal Accent** tokens above with
    - **3-Sub-Tile Stat Strip:** Three equal-width rounded inner tiles (`12dp` radius, `surface.subtle`), each centered:
      - Top: `15sp SemiBold` tabular value (`3`, `2`, `+₹42k`)
      - Bottom: `11sp Regular` muted label (`Workers`, `Machines`, `Profit`)
-   - **7-Row Attendance Heatmap Grid (`S M T W T F S` × 12 weeks):**
-     - Compact rounded squares (`3dp` radius, `3dp` gap).
-     - Empty/future: faint tinted square (`borderSubtle` / low-alpha accent).
-     - Any worker present on that site that day: intensity scaled from `signal.lime @ 38%` → `signal.lime @ 70%` → `signal.lime @ 100%`!
    - **Card Action Footer:**
      - Primary pill (`Open` / `Attendance` — `signal.lime` fill, `#141414` ink, rounded `12dp`).
      - Secondary pill (`Money` — `surface.subtle` fill, muted accent icon).

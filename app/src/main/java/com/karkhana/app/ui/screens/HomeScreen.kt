@@ -84,17 +84,6 @@ fun HomeScreen(
     val finBySite = remember(state.attendance, state.payments, realSites) {
         realSites.associate { it.id to vm.siteFinancials(it.id, state) }
     }
-    // Precompute daily present-worker count maps per site for the 7x12 heatmap grids
-    val heatmapBySite = remember(state.attendance, realSites) {
-        val grouped = HashMap<Long, HashMap<String, Int>>()
-        for (a in state.attendance) {
-            if (a.status == AttendanceStatus.PRESENT || a.status == AttendanceStatus.HALF_DAY) {
-                val map = grouped.getOrPut(a.siteId) { HashMap() }
-                map[a.date] = (map[a.date] ?: 0) + 1
-            }
-        }
-        grouped
-    }
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
@@ -317,7 +306,7 @@ fun HomeScreen(
                 }
             }
         } else {
-            // ==================== HOME TAB (Search + Section + Heatmap Site Cards) ====================
+            // ==================== HOME TAB (Search + Section + Site Cards) ====================
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
@@ -431,7 +420,6 @@ fun HomeScreen(
                             machineCount = state.machines.count { it.currentSiteId == site.id },
                             photoCount = state.sitePhotos.count { it.siteId == site.id },
                             fin = fin,
-                            countsByDate = heatmapBySite[site.id] ?: emptyMap(),
                             onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                             onOpenMoney = { onOpenSiteTab(site.id, 2) },
                             onOpenPhotos = { onOpenSiteTab(site.id, 3) }
@@ -538,7 +526,7 @@ private fun QuickPillChip(
 /**
  * Signature Site Activity Card (Reference 2 format + DESIGN.md tokens):
  * Header (photo/icon badge + title + metadata) -> 3 rounded stat sub-tiles ->
- * 7x12 attendance heatmap grid -> [Primary Pill | Money Pill | Photo Square].
+ * [Primary Pill | Money Pill | Photo Square].
  */
 @Composable
 private fun SiteActivityCard(
@@ -547,7 +535,6 @@ private fun SiteActivityCard(
     machineCount: Int,
     photoCount: Int,
     fin: com.karkhana.app.data.repository.FinancialSummary,
-    countsByDate: Map<String, Int>,
     onOpenAttendance: () -> Unit,
     onOpenMoney: () -> Unit,
     onOpenPhotos: () -> Unit
@@ -608,11 +595,6 @@ private fun SiteActivityCard(
                 valueColor = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700
             )
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        // 7-Row x 12-Week Attendance Activity Heatmap
-        AttendanceHeatmapGrid(countsByDate = countsByDate, weeks = 12)
 
         Spacer(Modifier.height(12.dp))
 
