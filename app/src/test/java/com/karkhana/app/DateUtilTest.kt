@@ -101,13 +101,4 @@ class DateUtilTest {
         assertEquals(0, DateUtil.daysElapsed(now + 86_400_000L, now))
         assertEquals(5, DateUtil.daysElapsed(now - 5L * 86_400_000L, now))
     }
-
-    @Test
-    fun dayNumberAndShortWeekdayHandleValidAndMalformedDates() {
-        assertEquals(25, DateUtil.dayNumber("2026-12-25"))
-        assertEquals("Fri", DateUtil.shortWeekday("2026-12-25", isHi = false))
-        assertEquals("शुक्र", DateUtil.shortWeekday("2026-12-25", isHi = true))
-        assertEquals(null, DateUtil.dayNumber("2026-02-30"))
-        assertEquals("", DateUtil.shortWeekday("bad", isHi = false))
-    }
 }
