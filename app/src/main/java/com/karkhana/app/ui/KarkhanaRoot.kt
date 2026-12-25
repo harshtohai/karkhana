@@ -1,5 +1,6 @@
 package com.karkhana.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -53,25 +54,27 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
     var showAddPayment by rememberSaveable { mutableStateOf(false) }
     var moveMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(
+        modifier = androidx.compose.ui.Modifier
+            .fillMaxSize()
+            .background(com.karkhana.app.ui.theme.KarkhanaColors.SurfaceBg)
+    ) {
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
         enterTransition = {
-            androidx.compose.animation.fadeIn(com.karkhana.app.ui.theme.Motion.pageTween()) +
-                androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 12 }
+            androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 10 } +
+                androidx.compose.animation.fadeIn(com.karkhana.app.ui.theme.Motion.quickTween())
         },
         exitTransition = {
-            androidx.compose.animation.fadeOut(com.karkhana.app.ui.theme.Motion.quickTween()) +
-                androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
+            androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
         },
         popEnterTransition = {
-            androidx.compose.animation.fadeIn(com.karkhana.app.ui.theme.Motion.pageTween()) +
-                androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
+            androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
         },
         popExitTransition = {
-            androidx.compose.animation.fadeOut(com.karkhana.app.ui.theme.Motion.quickTween()) +
-                androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 12 }
+            androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 10 } +
+                androidx.compose.animation.fadeOut(com.karkhana.app.ui.theme.Motion.pageTween())
         }
     ) {
         composable(Routes.HOME) {

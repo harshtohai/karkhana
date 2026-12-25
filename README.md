@@ -9,12 +9,11 @@
 
 ## Download
 
-- **Direct APK Download (`v2.0.0`, ~1.56 MB):** [karkhana-v2.0.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.0.0/karkhana-v2.0.0.apk)
+- **Direct APK Download (`v2.0.1`, ~1.56 MB):** [karkhana-v2.0.1.apk](https://github.com/harshtohai/karkhana/releases/download/v2.0.1/karkhana-v2.0.1.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `8aeca5399964b08bad4b71cc0822b068c76de426537667ebaa92449858a1d7b1`
-- **Signing note:** `v2.0.0` is signed with a debug key for direct sideload testing.
+- **Signing note:** `v2.0.1` is signed with a debug key for direct sideload testing.
 
 ---
 

@@ -33,7 +33,7 @@ fun MachineProfileScreen(
     var deleting by remember { mutableStateOf(false) }
     val machine = state.machines.firstOrNull { it.id == machineId }
     if (machine == null) {
-        Scaffold(topBar = { KarkhanaTopBar(title = s.machines, onBack = onBack) }) { p ->
+        Scaffold(containerColor = KarkhanaColors.SurfaceBg, topBar = { KarkhanaTopBar(title = s.machines, onBack = onBack) }) { p ->
             Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
                 if (!deleting && state.isLoaded) Text(s.notFound)
                 else CircularProgressIndicator()

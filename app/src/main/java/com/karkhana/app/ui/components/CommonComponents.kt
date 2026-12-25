@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -540,18 +541,46 @@ fun KarkhanaCard(
 ) {
     val animBg by animateColorAsState(bgColor, Motion.quickTween(), label = "cardBg")
     val animBorder by animateColorAsState(borderColor, Motion.quickTween(), label = "cardBorder")
-    val cardMod = if (onClick != null) modifier.clip(RoundedCornerShape(24.dp)).bentoPress(0.975f, onClick) else modifier
-    Surface(
-        modifier = cardMod.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = animBg,
-        border = BorderStroke(1.dp, animBorder),
-        shadowElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content
+    if (onClick != null) {
+        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.98f else 1f,
+            animationSpec = Motion.SnapSpring,
+            label = "cardScale"
         )
+        Surface(
+            onClick = onClick,
+            interactionSource = interaction,
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            shape = RoundedCornerShape(24.dp),
+            color = animBg,
+            border = BorderStroke(1.dp, animBorder),
+            shadowElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = animBg,
+            border = BorderStroke(1.dp, animBorder),
+            shadowElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content
+            )
+        }
     }
 }
 
@@ -587,10 +616,10 @@ fun BentoSegmentedTabs(
                 animationSpec = Motion.snapDp(),
                 label = "segIndicatorOffset"
             )
-            // Sliding active pill
+            // Sliding active pill (lambda offset avoids per-frame recomposition)
             Surface(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
+                    .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
                     .width(segWidth)
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(999.dp),

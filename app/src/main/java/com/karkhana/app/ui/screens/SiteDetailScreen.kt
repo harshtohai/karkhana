@@ -67,7 +67,7 @@ fun SiteDetailScreen(
 
     val site = state.sites.firstOrNull { it.id == siteId }
     if (site == null) {
-        Scaffold(topBar = { KarkhanaTopBar(title = s.sites, onBack = onBack) }) { p ->
+        Scaffold(containerColor = KarkhanaColors.SurfaceBg, topBar = { KarkhanaTopBar(title = s.sites, onBack = onBack) }) { p ->
             Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
                 if (!deleting && state.isLoaded) Text(s.notFound)
                 else CircularProgressIndicator()

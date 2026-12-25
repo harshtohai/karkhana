@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(isDark) {
+                window.decorView.setBackgroundColor(
+                    if (isDark) Color.parseColor("#0E0E0E") else Color.parseColor("#F1F1F1")
+                )
                 enableEdgeToEdge(
                     statusBarStyle = if (isDark) {
                         SystemBarStyle.dark(Color.parseColor("#0E0E0E"))

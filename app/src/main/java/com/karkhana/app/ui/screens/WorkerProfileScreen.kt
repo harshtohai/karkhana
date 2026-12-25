@@ -68,7 +68,7 @@ fun WorkerProfileScreen(
 
     val worker = state.workers.firstOrNull { it.id == workerId }
     if (worker == null) {
-        Scaffold(topBar = { KarkhanaTopBar(title = s.workers, onBack = onBack) }) { p ->
+        Scaffold(containerColor = KarkhanaColors.SurfaceBg, topBar = { KarkhanaTopBar(title = s.workers, onBack = onBack) }) { p ->
             Box(Modifier.fillMaxSize().padding(p), contentAlignment = Alignment.Center) {
                 if (!deleting && state.isLoaded) Text(s.notFound)
                 else CircularProgressIndicator()
@@ -400,6 +400,9 @@ fun WorkerProfileScreen(
                         label = "calendarMonthSlide"
                     ) { month ->
                         val cells = remember(month) { DateUtil.buildMonthCalendarCells(month) }
+                        val calByDate = remember(state.attendance, workerId, month) {
+                            state.attendance.filter { it.workerId == workerId && it.date.startsWith(month) }.associateBy { it.date }
+                        }
                         Column {
                             cells.chunked(7).forEach { week ->
                                 Row(
@@ -413,7 +416,7 @@ fun WorkerProfileScreen(
                                             val iso = DateUtil.dayIso(month, day)
                                             val isFutureDay = iso > todayIso
                                             val isToday = iso == todayIso
-                                            val entry = monthByDate[iso]
+                                            val entry = calByDate[iso]
                                             val targetBg = when {
                                                 isFutureDay -> Color(0xFF1F1F1F)
                                                 entry?.status == AttendanceStatus.PRESENT -> limeColor
