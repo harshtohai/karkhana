@@ -1,5 +1,6 @@
 package com.karkhana.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +26,8 @@ fun WorkersDirectoryScreen(
     vm: KarkhanaViewModel,
     onBack: () -> Unit,
     onOpenWorker: (Long) -> Unit,
-    onAddWorker: () -> Unit
+    onAddWorker: () -> Unit,
+    onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -133,12 +135,18 @@ fun WorkersDirectoryScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
+                                        val wSiteId = worker.currentSiteId
+                                        val clickableSite = wSiteId != null && onOpenSite != null
                                         Text(
-                                            state.siteName(worker.currentSiteId, s),
+                                            state.siteName(wSiteId, s),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                            color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                            fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .let { if (clickableSite) it.clickable { onOpenSite?.invoke(wSiteId!!) } else it }
                                         )
                                     }
                                     Text(

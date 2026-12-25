@@ -342,17 +342,20 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         siteId: Long,
         date: String,
         onError: () -> Unit = {},
-        onDoneWithNewlyMarked: (List<Long>) -> Unit = {}
+        onDoneWithPrevious: (List<Pair<Long, AttendanceEntity?>>) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val alreadyMarked = _uiState.value.attendance
-                .filter { it.date == date }
-                .map { it.workerId }
-                .toSet()
-            val newlyMarkedIds = workers.map { it.id }.filterNot { it in alreadyMarked }
-            runCatching { repo.markAllPresent(workers, siteId, date) }
-                .onSuccess { onDoneWithNewlyMarked(newlyMarkedIds) }
+            runCatching { repo.markAllPresentOnSite(workers, siteId, date) }
+                .onSuccess { onDoneWithPrevious(it) }
                 .onFailure { onError() }
+        }
+    }
+
+    fun undoMarkAllPresentSnapshots(previousByWorker: List<Pair<Long, AttendanceEntity?>>, date: String) {
+        viewModelScope.launch {
+            previousByWorker.forEach { (wid, prev) ->
+                runCatching { repo.restoreAttendance(prev, wid, date) }
+            }
         }
     }
 

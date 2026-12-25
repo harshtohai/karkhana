@@ -1,5 +1,6 @@
 package com.karkhana.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +26,8 @@ fun MachinesDirectoryScreen(
     vm: KarkhanaViewModel,
     onBack: () -> Unit,
     onOpenMachine: (Long) -> Unit,
-    onAddMachine: () -> Unit
+    onAddMachine: () -> Unit,
+    onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -127,13 +129,17 @@ fun MachinesDirectoryScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         StatusPill(label, fg, bg)
+                                        val clickableSite = onOpenSite != null
                                         Text(
                                             state.siteName(m.currentSiteId, s),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = KarkhanaColors.Slate600,
+                                            color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                            fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .let { if (clickableSite) it.clickable { onOpenSite?.invoke(m.currentSiteId) } else it }
                                         )
                                     }
                                 }

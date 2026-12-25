@@ -291,22 +291,22 @@ fun SiteDetailScreen(
                                             vm.markAllPresent(
                                                 siteWorkers, siteId, capturedDate,
                                                 onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
-                                                onDoneWithNewlyMarked = { newlyMarked ->
+                                                onDoneWithPrevious = { changed ->
                                                     scope.launch {
                                                         snackbarHostState.currentSnackbarData?.dismiss()
                                                         val res = snackbarHostState.showSnackbar(
                                                             message = s.attendanceSaved,
-                                                            actionLabel = if (newlyMarked.isNotEmpty()) s.undo else null,
+                                                            actionLabel = if (changed.isNotEmpty()) s.undo else null,
                                                             duration = SnackbarDuration.Short
                                                         )
                                                         if (res == SnackbarResult.ActionPerformed) {
-                                                            vm.undoMarkAllPresent(newlyMarked, capturedDate)
+                                                            vm.undoMarkAllPresentSnapshots(changed, capturedDate)
                                                         }
                                                     }
                                                 }
                                             )
                                         },
-                                        enabled = !isFuture,
+                                        enabled = !isFuture && siteWorkers.isNotEmpty(),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = KarkhanaColors.SelectedChipBg,
                                             contentColor = KarkhanaColors.SelectedChipText

@@ -242,6 +242,34 @@ class KarkhanaRepositoryTest {
     }
 
     @Test
+    fun markAllPresentOnSiteUpgradesSameSiteAndSkipsOtherSite() = runBlocking {
+        val siteA = repo.saveSite(SiteEntity(name = "Site A"))
+        val siteB = repo.saveSite(SiteEntity(name = "Site B"))
+        val wUnmarked = repo.saveWorker(null, "W1", "", "Helper", null, siteA, 50_000L, "2026-12-01")
+        val wAbsent = repo.saveWorker(null, "W2", "", "Helper", null, siteA, 60_000L, "2026-12-01")
+        val wHalf = repo.saveWorker(null, "W3", "", "Helper", null, siteA, 70_000L, "2026-12-01")
+        val wOtherSite = repo.saveWorker(null, "W4", "", "Helper", null, siteA, 80_000L, "2026-12-01")
+
+        repo.setAttendance(wAbsent, siteA, "2026-12-10", AttendanceStatus.ABSENT)
+        repo.setAttendance(wHalf, siteA, "2026-12-10", AttendanceStatus.HALF_DAY)
+        repo.setAttendance(wOtherSite, siteB, "2026-12-10", AttendanceStatus.PRESENT)
+
+        val workers = repo.workersFlow.first()
+        val changed = repo.markAllPresentOnSite(workers, siteA, "2026-12-10")
+        assertEquals(3, changed.size)
+        assertEquals(AttendanceStatus.PRESENT, db.attendanceDao().getForWorkerDate(wUnmarked, "2026-12-10")!!.status)
+        assertEquals(AttendanceStatus.PRESENT, db.attendanceDao().getForWorkerDate(wAbsent, "2026-12-10")!!.status)
+        assertEquals(AttendanceStatus.PRESENT, db.attendanceDao().getForWorkerDate(wHalf, "2026-12-10")!!.status)
+        assertEquals(siteB, db.attendanceDao().getForWorkerDate(wOtherSite, "2026-12-10")!!.siteId)
+
+        // Exact undo restores each worker's previous row (null, ABSENT, HALF_DAY)
+        changed.forEach { (wid, prev) -> repo.restoreAttendance(prev, wid, "2026-12-10") }
+        assertNull(db.attendanceDao().getForWorkerDate(wUnmarked, "2026-12-10"))
+        assertEquals(AttendanceStatus.ABSENT, db.attendanceDao().getForWorkerDate(wAbsent, "2026-12-10")!!.status)
+        assertEquals(AttendanceStatus.HALF_DAY, db.attendanceDao().getForWorkerDate(wHalf, "2026-12-10")!!.status)
+    }
+
+    @Test
     fun restoreAttendanceRevertsNewAndPreviousEntries() = runBlocking {
         val siteId = repo.saveSite(SiteEntity(name = "Site R"))
         val w = repo.saveWorker(null, "W", "", "Helper", null, siteId, 50_000L, "2026-12-01")

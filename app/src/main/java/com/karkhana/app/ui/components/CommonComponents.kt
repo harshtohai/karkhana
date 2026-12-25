@@ -653,13 +653,16 @@ fun StatSubTile(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = KarkhanaColors.Slate900
+    valueColor: Color = KarkhanaColors.Slate900,
+    onClick: (() -> Unit)? = null
 ) {
+    val tileMod = modifier
+        .clip(RoundedCornerShape(12.dp))
+        .background(KarkhanaColors.SubtleBg)
+        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .padding(horizontal = 6.dp, vertical = 8.dp)
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(KarkhanaColors.SubtleBg)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+        modifier = tileMod,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         TabularMoneyText(

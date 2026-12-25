@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.karkhana.app.data.db.*
 import com.karkhana.app.data.prefs.AppPrefs
 import com.karkhana.app.ui.state.KarkhanaUiState
@@ -678,7 +679,9 @@ fun ConsumableLogSheet(
 ) {
     val s = LocalStrings.current
     val isAdd = direction == ConsumableDirection.ADDED
-    var qtyText by remember { mutableStateOf("") }
+    val hasFiniteStock = currentStockLeft < Double.MAX_VALUE / 2
+    val defaultQty = if (!isAdd && hasFiniteStock && currentStockLeft > 0.0 && currentStockLeft < 1.0) currentStockLeft else 1.0
+    var qtyText by remember(consumable.id, direction) { mutableStateOf(MoneyUtil.formatQty(defaultQty)) }
     var note by remember { mutableStateOf("") }
     var costText by remember { mutableStateOf("") }
     var logExpense by remember { mutableStateOf(true) }
@@ -693,23 +696,105 @@ fun ConsumableLogSheet(
     val parsedCost = UiValidators.parsePositivePaiseStrict(costText)
     val costInvalid = costText.isNotBlank() && parsedCost == null
     val exceedsStock = !isAdd && parsedQty != null && parsedQty > currentStockLeft
+    val sliderMaxInt = if (isAdd) 50 else if (hasFiniteStock) kotlin.math.floor(currentStockLeft).toInt().coerceAtLeast(1) else 50
+    val accentColor = if (isAdd) KarkhanaColors.Green700 else KarkhanaColors.Amber700
+    val afterLeft = if (hasFiniteStock) {
+        if (isAdd) currentStockLeft + (parsedQty ?: 0.0) else (currentStockLeft - (parsedQty ?: 0.0))
+    } else null
 
     KarkhanaSheet(
         title = "${if (isAdd) "+ ${s.added}" else "− ${s.used}"}: ${consumable.name}",
         onDismiss = { if (!saving) onDismiss() }
     ) {
-        OutlinedTextField(
-            value = qtyText, onValueChange = { qtyText = it },
-            label = { Text("${s.quantity} (${consumable.unit}) *") },
-            isError = qtyInvalid,
-            supportingText = when {
-                qtyInvalid -> ({ Text(s.invalidQty, color = KarkhanaColors.Red700) })
-                exceedsStock -> ({ Text("${s.insufficientStock} (${MoneyUtil.formatQty(currentStockLeft)} ${consumable.unit})", color = KarkhanaColors.Amber700) })
-                else -> null
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-            singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val cur = parsedQty ?: 1.0
+                    val next = (cur - 1.0).coerceAtLeast(1.0)
+                    qtyText = MoneyUtil.formatQty(next)
+                },
+                enabled = (parsedQty ?: 1.0) > 1.0 && !saving,
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text("−", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedTextField(
+                value = qtyText, onValueChange = { qtyText = it },
+                label = { Text("${s.quantity} (${consumable.unit}) *") },
+                isError = qtyInvalid,
+                supportingText = when {
+                    qtyInvalid -> ({ Text(s.invalidQty, color = KarkhanaColors.Red700) })
+                    exceedsStock -> ({ Text("${s.insufficientStock} (${MoneyUtil.formatQty(currentStockLeft)} ${consumable.unit})", color = KarkhanaColors.Amber700) })
+                    else -> null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                singleLine = true, modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = {
+                    val cur = parsedQty ?: 0.0
+                    val next = kotlin.math.floor(cur) + 1.0
+                    qtyText = MoneyUtil.formatQty(next)
+                },
+                enabled = !saving,
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text("+", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (sliderMaxInt >= 2) {
+            val sliderVal = (parsedQty ?: 1.0).toFloat().coerceIn(1f, sliderMaxInt.toFloat())
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Slider(
+                    value = sliderVal,
+                    onValueChange = { v ->
+                        qtyText = kotlin.math.round(v).toInt().coerceIn(1, sliderMaxInt).toString()
+                    },
+                    valueRange = 1f..sliderMaxInt.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = accentColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = KarkhanaColors.Gray100
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("1", style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                    if (afterLeft != null) {
+                        Text(
+                            "${s.left}: ${MoneyUtil.formatQty(afterLeft)} ${consumable.unit}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (afterLeft < 0.0) KarkhanaColors.Red700 else KarkhanaColors.Slate600
+                        )
+                    }
+                    Text(
+                        "$sliderMaxInt ${consumable.unit}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KarkhanaColors.Slate600
+                    )
+                }
+            }
+        } else if (afterLeft != null) {
+            Text(
+                "${s.left}: ${MoneyUtil.formatQty(afterLeft)} ${consumable.unit}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (afterLeft < 0.0) KarkhanaColors.Red700 else KarkhanaColors.Slate600
+            )
+        }
         if (isAdd) {
             OutlinedTextField(
                 value = costText, onValueChange = { costText = it },

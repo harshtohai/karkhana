@@ -295,6 +295,41 @@ class KarkhanaRepository(
         }
     }
 
+    /**
+     * Marks every worker on [siteId] as PRESENT for [date], upgrading same-site HALF_DAY/ABSENT
+     * entries as well while preserving records already marked at a different site.
+     * Returns (workerId to previousEntry) for every worker changed so Undo restores exact state.
+     */
+    suspend fun markAllPresentOnSite(
+        workers: List<WorkerEntity>,
+        siteId: Long,
+        date: String
+    ): List<Pair<Long, AttendanceEntity?>> {
+        requireNotFutureDate(date)
+        return db.withTransaction {
+            val changed = mutableListOf<Pair<Long, AttendanceEntity?>>()
+            for (w in workers) {
+                val existing = db.attendanceDao().getForWorkerDate(w.id, date)
+                if (existing != null && existing.siteId != siteId) continue
+                if (existing != null && existing.status == AttendanceStatus.PRESENT) continue
+                val rate = existing?.rateSnapshotPaise ?: resolveRateForDate(w.id, date)
+                changed += w.id to existing
+                db.attendanceDao().upsert(
+                    AttendanceEntity(
+                        id = existing?.id ?: 0L,
+                        workerId = w.id,
+                        siteId = siteId,
+                        date = date,
+                        status = AttendanceStatus.PRESENT,
+                        rateSnapshotPaise = rate,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            changed
+        }
+    }
+
     // --- Machines & Transfers ---
     suspend fun saveMachine(
         existing: MachineEntity?,

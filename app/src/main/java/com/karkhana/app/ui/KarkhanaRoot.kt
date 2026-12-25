@@ -62,6 +62,8 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
                 isDark = isDark,
                 onOpenSite = { navigateSingle(Routes.site(it, 0)) },
                 onOpenSiteTab = { id, tab -> navigateSingle(Routes.site(id, tab)) },
+                onOpenWorker = { navigateSingle(Routes.worker(it)) },
+                onOpenMachine = { navigateSingle(Routes.machine(it)) },
                 onOpenWorkers = { navigateSingle(Routes.WORKERS) },
                 onOpenMachines = { navigateSingle(Routes.MACHINES) },
                 onOpenSettings = { navigateSingle(Routes.SETTINGS) },
@@ -76,6 +78,7 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
                 vm = vm,
                 onBack = { navController.popBackStack() },
                 onOpenWorker = { navigateSingle(Routes.worker(it)) },
+                onOpenSite = { navigateSingle(Routes.site(it, 0)) },
                 onAddWorker = { showAddWorker = true }
             )
         }
@@ -86,6 +89,7 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
                 vm = vm,
                 onBack = { navController.popBackStack() },
                 onOpenMachine = { navigateSingle(Routes.machine(it)) },
+                onOpenSite = { navigateSingle(Routes.site(it, 1)) },
                 onAddMachine = { showAddMachine = true }
             )
         }

@@ -46,6 +46,8 @@ fun HomeScreen(
     isDark: Boolean = false,
     onOpenSite: (Long) -> Unit,
     onOpenSiteTab: (Long, Int) -> Unit = { id, _ -> onOpenSite(id) },
+    onOpenWorker: (Long) -> Unit = {},
+    onOpenMachine: (Long) -> Unit = {},
     onOpenWorkers: () -> Unit,
     onOpenMachines: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -57,14 +59,50 @@ fun HomeScreen(
     val realSites = state.realSites
     var homeTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Home (Sites), 1 = Overall
     var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim()
+    val isSearching = q.isNotEmpty()
+    val isPhotoKeyword = q.equals("photo", true) || q.equals("photos", true) || q == "फोटो"
 
-    val filteredSites = remember(realSites, query) {
-        if (query.isBlank()) realSites
-        else realSites.filter {
-            it.name.contains(query, true) ||
-                it.workType.contains(query, true) ||
-                it.location.contains(query, true) ||
-                it.clientName.contains(query, true)
+    val filteredSites = remember(state.sites, realSites, q, s) {
+        if (q.isEmpty()) realSites
+        else state.sites.filter {
+            val label = if (it.isGodown) "${it.name} ${s.godown}" else it.name
+            label.contains(q, true) ||
+                it.workType.contains(q, true) ||
+                it.location.contains(q, true) ||
+                it.clientName.contains(q, true) ||
+                it.notes.contains(q, true)
+        }
+    }
+    val filteredWorkers = remember(state.workers, state.sites, q, s) {
+        if (q.isEmpty()) emptyList()
+        else state.workers.filter { w ->
+            val sn = state.siteName(w.currentSiteId, s)
+            w.name.contains(q, true) ||
+                w.roleTag.contains(q, true) ||
+                w.phone.contains(q, true) ||
+                sn.contains(q, true)
+        }
+    }
+    val filteredMachines = remember(state.machines, state.sites, q, s) {
+        if (q.isEmpty()) emptyList()
+        else state.machines.filter { m ->
+            val sn = state.siteName(m.currentSiteId, s)
+            m.name.contains(q, true) ||
+                m.typeTag.contains(q, true) ||
+                m.serialNo.contains(q, true) ||
+                m.notes.contains(q, true) ||
+                sn.contains(q, true)
+        }
+    }
+    val filteredPhotos = remember(state.sitePhotos, state.sites, q, isPhotoKeyword, s) {
+        if (q.isEmpty()) emptyList()
+        else state.sitePhotos.filter { p ->
+            val sn = state.siteName(p.siteId, s)
+            isPhotoKeyword ||
+                p.caption.contains(q, true) ||
+                sn.contains(q, true) ||
+                DateUtil.formatShortDateFromMs(p.takenAt).contains(q, true)
         }
     }
 
@@ -312,12 +350,20 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Full-width rounded search bar (Reference 2)
+                // Full-width rounded search bar (searches Sites, Workers, Machines & Photos)
                 item {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text(s.searchHint, color = KarkhanaColors.Slate600, fontSize = 14.sp) },
+                        placeholder = {
+                            Text(
+                                s.searchAllHint,
+                                color = KarkhanaColors.Slate600,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp)) },
                         trailingIcon = if (query.isNotEmpty()) {
                             {
@@ -338,92 +384,259 @@ fun HomeScreen(
                     )
                 }
 
-                // Compact quick access row: Workers • Machines • Godown • Present Today
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuickPillChip(
-                            label = "${s.workers} (${state.workers.size})",
-                            onClick = onOpenWorkers,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickPillChip(
-                            label = "${s.machines} (${state.machines.size})",
-                            onClick = onOpenMachines,
-                            modifier = Modifier.weight(1f)
-                        )
-                        state.godownSite?.let { g ->
-                            QuickPillChip(
-                                label = s.godown.substringBefore(" /"),
-                                onClick = { onOpenSite(g.id) },
-                                modifier = Modifier.weight(0.9f)
-                            )
-                        }
-                    }
-                }
-
-                // Section Header Row: "Sites (N)" + Volt Lime "+ New Site" pill (matches "Your Habit (18)" + "View All")
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                "${s.sites} (${filteredSites.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "${s.presentToday}: $presentToday/${assignedActiveWorkers.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = KarkhanaColors.Slate600
-                            )
-                        }
-                        Surface(
-                            color = KarkhanaColors.Lime,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onAddSite)
+                if (!isSearching) {
+                    // Compact quick access row: Workers • Machines • Godown
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(AppIcons.Add, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(15.dp))
-                                Text(s.addSite, color = KarkhanaColors.OnLime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            QuickPillChip(
+                                label = "${s.workers} (${state.workers.size})",
+                                onClick = onOpenWorkers,
+                                modifier = Modifier.weight(1f)
+                            )
+                            QuickPillChip(
+                                label = "${s.machines} (${state.machines.size})",
+                                onClick = onOpenMachines,
+                                modifier = Modifier.weight(1f)
+                            )
+                            state.godownSite?.let { g ->
+                                QuickPillChip(
+                                    label = s.godown.substringBefore(" /"),
+                                    onClick = { onOpenSite(g.id) },
+                                    modifier = Modifier.weight(0.9f)
+                                )
                             }
                         }
                     }
-                }
 
-                if (filteredSites.isEmpty()) {
+                    // Section Header Row: "Sites (N)" + Volt Lime "+ New Site" pill
                     item {
-                        if (query.isNotBlank() && realSites.isNotEmpty()) {
-                            EmptyState(AppIcons.Search, s.noMatchingResults, s.clearFilter) { query = "" }
-                        } else {
-                            EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    "${s.sites} (${realSites.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${s.presentToday}: $presentToday/${assignedActiveWorkers.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KarkhanaColors.Slate600
+                                )
+                            }
+                            Surface(
+                                color = KarkhanaColors.Lime,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onAddSite)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(AppIcons.Add, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(15.dp))
+                                    Text(s.addSite, color = KarkhanaColors.OnLime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    if (realSites.isEmpty()) {
+                        item { EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite) }
+                    } else {
+                        items(realSites, key = { it.id }) { site ->
+                            val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
+                            SiteActivityCard(
+                                site = site,
+                                workerCount = state.workers.count { it.currentSiteId == site.id },
+                                machineCount = state.machines.count { it.currentSiteId == site.id },
+                                photoCount = state.sitePhotos.count { it.siteId == site.id },
+                                fin = fin,
+                                onOpenAttendance = { onOpenSiteTab(site.id, 0) },
+                                onOpenMachines = { onOpenSiteTab(site.id, 1) },
+                                onOpenMoney = { onOpenSiteTab(site.id, 2) },
+                                onOpenPhotos = { onOpenSiteTab(site.id, 3) }
+                            )
                         }
                     }
                 } else {
-                    items(filteredSites, key = { it.id }) { site ->
-                        val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
-                        SiteActivityCard(
-                            site = site,
-                            workerCount = state.workers.count { it.currentSiteId == site.id },
-                            machineCount = state.machines.count { it.currentSiteId == site.id },
-                            photoCount = state.sitePhotos.count { it.siteId == site.id },
-                            fin = fin,
-                            onOpenAttendance = { onOpenSiteTab(site.id, 0) },
-                            onOpenMoney = { onOpenSiteTab(site.id, 2) },
-                            onOpenPhotos = { onOpenSiteTab(site.id, 3) }
-                        )
+                    val allEmpty = filteredSites.isEmpty() && filteredWorkers.isEmpty() &&
+                        filteredMachines.isEmpty() && filteredPhotos.isEmpty()
+                    if (allEmpty) {
+                        item {
+                            EmptyState(AppIcons.Search, s.noMatchingResults, s.clearFilter) { query = "" }
+                        }
+                    } else {
+                        if (filteredSites.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "${s.sites} (${filteredSites.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = KarkhanaColors.Slate600,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(filteredSites, key = { "sr_site_${it.id}" }) { site ->
+                                if (site.isGodown) {
+                                    val mCnt = state.machines.count { it.currentSiteId == site.id }
+                                    KarkhanaCard(onClick = { onOpenSite(site.id) }, contentPadding = 14.dp) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(40.dp).clip(CircleShape).background(KarkhanaColors.SubtleBg),
+                                                contentAlignment = Alignment.Center
+                                            ) { Icon(AppIcons.Warehouse, null, tint = KarkhanaColors.Slate900, modifier = Modifier.size(20.dp)) }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(s.godown, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("$mCnt ${s.machines}", style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                            }
+                                            Icon(AppIcons.ArrowUpRight, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                } else {
+                                    val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
+                                    SiteActivityCard(
+                                        site = site,
+                                        workerCount = state.workers.count { it.currentSiteId == site.id },
+                                        machineCount = state.machines.count { it.currentSiteId == site.id },
+                                        photoCount = state.sitePhotos.count { it.siteId == site.id },
+                                        fin = fin,
+                                        onOpenAttendance = { onOpenSiteTab(site.id, 0) },
+                                        onOpenMachines = { onOpenSiteTab(site.id, 1) },
+                                        onOpenMoney = { onOpenSiteTab(site.id, 2) },
+                                        onOpenPhotos = { onOpenSiteTab(site.id, 3) }
+                                    )
+                                }
+                            }
+                        }
+                        if (filteredWorkers.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "${s.workers} (${filteredWorkers.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = KarkhanaColors.Slate600,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(filteredWorkers, key = { "sr_worker_${it.id}" }) { w ->
+                                KarkhanaCard(onClick = { onOpenWorker(w.id) }, contentPadding = 12.dp) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        LocalPhotoImage(
+                                            photoPath = w.photoPath,
+                                            fallbackIcon = AppIcons.Person,
+                                            modifier = Modifier.size(42.dp),
+                                            isCircular = true
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(w.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${w.roleTag} • ${state.siteName(w.currentSiteId, s)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(AppIcons.ArrowUpRight, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                        if (filteredMachines.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "${s.machines} (${filteredMachines.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = KarkhanaColors.Slate600,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(filteredMachines, key = { "sr_machine_${it.id}" }) { m ->
+                                val (mLabel, mFg, mBg) = machineStateStyle(m.state, s)
+                                KarkhanaCard(onClick = { onOpenMachine(m.id) }, contentPadding = 12.dp) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        LocalPhotoImage(
+                                            photoPath = m.photoPath,
+                                            fallbackIcon = AppIcons.Wrench,
+                                            modifier = Modifier.size(42.dp),
+                                            isCircular = false
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(m.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                "${m.typeTag} • ${state.siteName(m.currentSiteId, s)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        StatusPill(mLabel, mFg, mBg)
+                                    }
+                                }
+                            }
+                        }
+                        if (filteredPhotos.isNotEmpty()) {
+                            item {
+                                Text(
+                                    "${s.photosLabel} (${filteredPhotos.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = KarkhanaColors.Slate600,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(filteredPhotos, key = { "sr_photo_${it.id}" }) { p ->
+                                val pSite = state.sites.firstOrNull { it.id == p.siteId }
+                                val targetTab = if (pSite?.isGodown == true) 1 else 3
+                                KarkhanaCard(onClick = { onOpenSiteTab(p.siteId, targetTab) }, contentPadding = 12.dp) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        LocalPhotoImage(
+                                            photoPath = p.photoPath,
+                                            fallbackIcon = AppIcons.Gallery,
+                                            modifier = Modifier.size(46.dp),
+                                            isCircular = false
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                p.caption.ifBlank { s.workPhotos },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                "${state.siteName(p.siteId, s)} • ${DateUtil.formatShortDateFromMs(p.takenAt)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(AppIcons.ArrowUpRight, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -536,6 +749,7 @@ private fun SiteActivityCard(
     photoCount: Int,
     fin: com.karkhana.app.data.repository.FinancialSummary,
     onOpenAttendance: () -> Unit,
+    onOpenMachines: () -> Unit,
     onOpenMoney: () -> Unit,
     onOpenPhotos: () -> Unit
 ) {
@@ -562,13 +776,25 @@ private fun SiteActivityCard(
                 bgColor = KarkhanaColors.SubtleBg
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    site.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        site.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        AppIcons.ArrowUpRight,
+                        contentDescription = null,
+                        tint = KarkhanaColors.Slate600,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
                 if (meta.isNotBlank()) {
                     Text(
                         meta,
@@ -584,15 +810,16 @@ private fun SiteActivityCard(
 
         Spacer(Modifier.height(12.dp))
 
-        // 3 Equal-Width Rounded Stat Sub-Tiles
+        // 3 Equal-Width Rounded Stat Sub-Tiles (each opens its matching tab)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatSubTile("$workerCount", s.workers, Modifier.weight(1f))
-            StatSubTile("$machineCount", s.machines, Modifier.weight(1f))
+            StatSubTile("$workerCount", s.workers, Modifier.weight(1f), onClick = onOpenAttendance)
+            StatSubTile("$machineCount", s.machines, Modifier.weight(1f), onClick = onOpenMachines)
             StatSubTile(
                 MoneyUtil.formatPaise(fin.profitLossPaise, true),
                 s.profitLoss,
                 Modifier.weight(1.2f),
-                valueColor = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700
+                valueColor = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700,
+                onClick = onOpenMoney
             )
         }
 
