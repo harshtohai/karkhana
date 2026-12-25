@@ -13,6 +13,7 @@
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
+- **SHA-256:** `aafd0164cf0db90241d896cd62ce28e7e29dac632af4da31fc4cfa999c0eb23c`
 - **Signing note:** `v1.2.1` is signed with a debug key for direct sideload testing.
 
 ---
