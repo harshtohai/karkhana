@@ -1,19 +1,19 @@
 # Karkhana (कारखाना)
 
-> Simple, tiny (**~1.75 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
+> Simple, tiny (**~1.76 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
 
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9335)-141414?style=flat-square)](https://developer.android.com)
-[![APK Size](https://img.shields.io/badge/Release%20APK-1.75%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
+[![APK Size](https://img.shields.io/badge/Release%20APK-1.76%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
 [![Offline](https://img.shields.io/badge/Data-100%25%20Offline%20Room%20SQLite-19C35A?style=flat-square)](docs/architecture.md)
 [![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-2589FF?style=flat-square)](#features)
 
 ## Download
 
-- **Direct APK Download (`v2.2.3`):** [karkhana-v2.2.3.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.3/karkhana-v2.2.3.apk)
+- **Direct APK Download (`v2.2.3`, ~1.76 MB):** [karkhana-v2.2.3.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.3/karkhana-v2.2.3.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** *(pending CI release build)*
+- **SHA-256:** `98a27345db5d74966e0195a1a708f196c144a3610133d6f0782955a267792030`
 - **Signing note:** `v2.2.3` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from release-signed `v2.2.0`/`v2.2.1`/`v2.2.2` installs cleanly in place.
 
 ---
