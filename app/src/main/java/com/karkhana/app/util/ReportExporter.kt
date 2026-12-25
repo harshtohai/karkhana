@@ -352,13 +352,12 @@ object ReportExporter {
 
         y += 72f
         val rows = listOf(
-            "Returns Received (Income)" to (MoneyUtil.formatPaise(fin.returnsInPaise) to green),
-            "Wages Earned (from Attendance)" to (MoneyUtil.formatPaise(fin.wagesEarnedPaise) to slate900),
-            "Other Site Expenses (Materials, etc.)" to (MoneyUtil.formatPaise(fin.otherExpensesPaise) to slate900),
-            "Total Committed Spent" to (MoneyUtil.formatPaise(fin.totalCommittedSpentPaise) to red),
-            "Actual Cash Paid Out (Adv + Set + Exp)" to (MoneyUtil.formatPaise(fin.actualCashOutPaise) to slate600),
-            "Worker Pending Due" to (MoneyUtil.formatPaise(fin.workerPendingDuePaise) to amber),
-            "Net Profit / Loss (Returns - Committed)" to (MoneyUtil.formatPaise(fin.profitLossPaise, true) to if (fin.profitLossPaise >= 0) green else red)
+            "1. Spent on Workers (Karigar)" to (MoneyUtil.formatPaise(fin.wagesEarnedPaise) to slate900),
+            "    Paid to Workers / Still to Give" to ("${MoneyUtil.formatPaise(fin.workerPaidPaise)} / ${MoneyUtil.formatPaise(fin.workerPendingDuePaise)}" to slate600),
+            "2. Material, Machines & Other" to (MoneyUtil.formatPaise(fin.otherExpensesPaise) to slate900),
+            "= Total Site Cost (1 + 2)" to (MoneyUtil.formatPaise(fin.totalCommittedSpentPaise) to red),
+            "Payment Received (from Client)" to (MoneyUtil.formatPaise(fin.returnsInPaise) to green),
+            "Net Profit / Loss (Received - Cost)" to (MoneyUtil.formatPaise(fin.profitLossPaise, true) to if (fin.profitLossPaise >= 0) green else red)
         )
         rows.forEachIndexed { idx, (label, valCol) ->
             if (idx % 2 == 0) canvas.drawRect(32f, y, PAGE_W - 32f, y + 24f, fillPaint(softBg))

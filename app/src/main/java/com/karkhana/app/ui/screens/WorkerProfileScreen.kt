@@ -44,7 +44,8 @@ fun WorkerProfileScreen(
     workerId: Long,
     state: KarkhanaUiState,
     vm: KarkhanaViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val context = LocalContext.current
@@ -130,6 +131,33 @@ fun WorkerProfileScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(worker.name, style = MaterialTheme.typography.titleLarge)
                             StatusPill(worker.roleTag, KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+                            val wSiteId = worker.currentSiteId
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = if (wSiteId != null && onOpenSite != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenSite(wSiteId) }
+                                        .padding(vertical = 3.dp, horizontal = 2.dp)
+                                } else Modifier.padding(vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    AppIcons.Site, null,
+                                    tint = if (wSiteId != null && onOpenSite != null) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    state.siteName(wSiteId, s),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (wSiteId != null && onOpenSite != null) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (wSiteId != null && onOpenSite != null) {
+                                    Icon(AppIcons.ChevronRight, s.viewSite, tint = KarkhanaColors.Blue700, modifier = Modifier.size(16.dp))
+                                }
+                            }
                             if (worker.phone.isNotBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -177,31 +205,31 @@ fun WorkerProfileScreen(
 
             // All-time Due vs Selected Month Summary
             item {
-                KarkhanaCard(bgColor = KarkhanaColors.Slate900, borderColor = KarkhanaColors.Slate900) {
+                KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder) {
                     Text(
                         "${s.balanceDue} (${s.allTime})",
                         style = MaterialTheme.typography.labelMedium,
-                        color = KarkhanaColors.Slate300
+                        color = KarkhanaColors.HeroSubText
                     )
                     Spacer(Modifier.height(2.dp))
                     TabularMoneyText(
                         MoneyUtil.formatPaise(allTimeLedger.balanceDuePaise),
-                        color = KarkhanaColors.Amber100,
+                        color = Color(0xFFFEF3C7),
                         fontSizeSp = 26
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(s.wagesEarned, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.earnedPaise), color = Color.White, fontSizeSp = 14)
+                            Text(s.wagesEarned, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.earnedPaise), color = KarkhanaColors.HeroText, fontSizeSp = 14)
                         }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(s.advances, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.advancesPaise), color = Color.White, fontSizeSp = 14)
+                            Text(s.advances, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.advancesPaise), color = KarkhanaColors.HeroText, fontSizeSp = 14)
                         }
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                            Text(s.settlements, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.settlementsPaise), color = Color.White, fontSizeSp = 14)
+                            Text(s.settlements, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.settlementsPaise), color = KarkhanaColors.HeroText, fontSizeSp = 14)
                         }
                     }
                 }
@@ -307,11 +335,20 @@ fun WorkerProfileScreen(
                                 textAlign = TextAlign.Center
                             )
                         }
+                        val isCurOrFutureMonth = selectedMonth >= DateUtil.currentYearMonth()
                         IconButton(
-                            onClick = { selectedMonth = DateUtil.shiftYearMonth(selectedMonth, 1) },
+                            onClick = {
+                                val next = DateUtil.shiftYearMonth(selectedMonth, 1)
+                                if (next <= DateUtil.currentYearMonth()) selectedMonth = next
+                            },
+                            enabled = !isCurOrFutureMonth,
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(AppIcons.ChevronRight, s.next)
+                            Icon(
+                                AppIcons.ChevronRight,
+                                s.next,
+                                tint = if (isCurOrFutureMonth) KarkhanaColors.Slate300 else KarkhanaColors.Slate900
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -338,11 +375,13 @@ fun WorkerProfileScreen(
                                     Spacer(Modifier.weight(1f).height(48.dp))
                                 } else {
                                     val iso = DateUtil.dayIso(selectedMonth, day)
+                                    val isFutureDay = iso > DateUtil.todayIso()
                                     val entry = monthByDate[iso]
-                                    val (bg, fg, mark) = when (entry?.status) {
-                                        AttendanceStatus.PRESENT -> Triple(KarkhanaColors.Green100, KarkhanaColors.Green700, s.presentShort)
-                                        AttendanceStatus.HALF_DAY -> Triple(KarkhanaColors.Amber100, KarkhanaColors.Amber700, s.halfShort)
-                                        AttendanceStatus.ABSENT -> Triple(KarkhanaColors.Red100, KarkhanaColors.Red700, s.absentShort)
+                                    val (bg, fg, mark) = when {
+                                        isFutureDay -> Triple(KarkhanaColors.SurfaceBg.copy(alpha = 0.5f), KarkhanaColors.Slate300, "")
+                                        entry?.status == AttendanceStatus.PRESENT -> Triple(KarkhanaColors.Green100, KarkhanaColors.Green700, s.presentShort)
+                                        entry?.status == AttendanceStatus.HALF_DAY -> Triple(KarkhanaColors.Amber100, KarkhanaColors.Amber700, s.halfShort)
+                                        entry?.status == AttendanceStatus.ABSENT -> Triple(KarkhanaColors.Red100, KarkhanaColors.Red700, s.absentShort)
                                         else -> Triple(KarkhanaColors.SurfaceBg, KarkhanaColors.Slate500, "")
                                     }
                                     Box(
@@ -356,11 +395,25 @@ fun WorkerProfileScreen(
                                                 if (iso == DateUtil.todayIso()) KarkhanaColors.Slate900 else KarkhanaColors.Slate200,
                                                 RoundedCornerShape(8.dp)
                                             )
-                                            .clickable { attendancePickDate = iso },
+                                            .clickable {
+                                                if (isFutureDay) {
+                                                    scope.launch {
+                                                        snackbar.currentSnackbarData?.dismiss()
+                                                        snackbar.showSnackbar(s.futureAttendanceBlocked)
+                                                    }
+                                                } else {
+                                                    attendancePickDate = iso
+                                                }
+                                            },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("$day", fontSize = 12.sp, color = KarkhanaColors.Slate600, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "$day",
+                                                fontSize = 12.sp,
+                                                color = if (isFutureDay) KarkhanaColors.Slate300 else KarkhanaColors.Slate600,
+                                                fontWeight = FontWeight.Medium
+                                            )
                                             if (mark.isNotEmpty()) {
                                                 Text(mark, fontSize = 12.sp, color = fg, fontWeight = FontWeight.Bold)
                                             }
@@ -386,6 +439,8 @@ fun WorkerProfileScreen(
                     PaymentListCard(
                         p = p,
                         state = state,
+                        showSiteBadge = true,
+                        onOpenSite = onOpenSite,
                         onEdit = { editPaymentId = p.id },
                         onDelete = {
                             vm.deletePayment(
@@ -420,10 +475,16 @@ fun WorkerProfileScreen(
         val existing = monthByDate[dateIso]
         KarkhanaSheet(title = "${s.markAttendance} • ${DateUtil.formatDisplay(dateIso)}", onDismiss = { attendancePickDate = null }) {
             val targetSiteId = existing?.siteId ?: worker.currentSiteId ?: state.activeRealSites.firstOrNull()?.id ?: state.realSites.firstOrNull()?.id ?: 0L
-            if (UiValidators.isFutureIsoDate(dateIso)) {
-                Text(s.futureDateWarn, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Amber700)
+            if (targetSiteId > 0L) {
+                Text(
+                    "${s.assignSite}: ${state.siteName(targetSiteId, s)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = KarkhanaColors.Slate600
+                )
             }
-            if (targetSiteId <= 0L) {
+            if (UiValidators.isFutureIsoDate(dateIso)) {
+                Text(s.futureAttendanceBlocked, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Red700)
+            } else if (targetSiteId <= 0L) {
                 Text(s.noSitesYet, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Red700)
             } else {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -616,7 +677,9 @@ private fun AttendanceBigBtn(
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
             Text(
                 label,
-                color = if (selected) Color.White else fg,
+                color = if (selected) {
+                    if (KarkhanaColors.palette.isDark) Color(0xFF0F172A) else Color.White
+                } else fg,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 lineHeight = 18.sp

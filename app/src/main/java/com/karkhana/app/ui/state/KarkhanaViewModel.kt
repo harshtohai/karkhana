@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.karkhana.app.KarkhanaApp
 import com.karkhana.app.data.db.*
+import com.karkhana.app.data.prefs.AppThemeMode
 import com.karkhana.app.data.repository.FinancialSummary
 import com.karkhana.app.data.repository.KarkhanaRepository
 import com.karkhana.app.data.repository.WorkerLedgerSummary
@@ -29,7 +30,9 @@ data class KarkhanaUiState(
     val consumables: List<ConsumableEntity> = emptyList(),
     val consumableLogs: List<ConsumableLogEntity> = emptyList(),
     val payments: List<PaymentEntity> = emptyList(),
+    val sitePhotos: List<SitePhotoEntity> = emptyList(),
     val lang: AppLang = AppLang.EN,
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val roleTags: List<String> = emptyList(),
     val paidByTags: List<String> = emptyList(),
     val lastBackupMs: Long = 0L,
@@ -110,6 +113,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(
         KarkhanaUiState(
             lang = prefs.getLang(),
+            themeMode = prefs.getThemeMode(),
             roleTags = prefs.getRoleTags(),
             paidByTags = prefs.getPaidByTags(),
             lastBackupMs = prefs.getLastBackupMs()
@@ -147,9 +151,9 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         }
 
         collectJob = viewModelScope.launch {
-            combine(coreFlow, opsFlow) { core, ops -> core to ops }
+            combine(coreFlow, opsFlow, repo.sitePhotosFlow) { core, ops, sitePhotos -> Triple(core, ops, sitePhotos) }
                 .catch { /* keep last good state instead of crashing UI */ }
-                .collect { (core, ops) ->
+                .collect { (core, ops, sitePhotos) ->
                     _uiState.update {
                         it.copy(
                             sites = core.sites,
@@ -161,6 +165,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
                             consumables = ops.consumables,
                             consumableLogs = ops.consumableLogs,
                             payments = ops.payments,
+                            sitePhotos = sitePhotos,
                             isLoaded = true
                         )
                     }
@@ -178,6 +183,23 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     fun setLang(lang: AppLang) {
         prefs.setLang(lang)
         _uiState.update { it.copy(lang = lang) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.setThemeMode(mode)
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun toggleThemeMode(currentlyDark: Boolean) {
+        setThemeMode(if (currentlyDark) AppThemeMode.LIGHT else AppThemeMode.DARK)
+    }
+
+    fun assignWorkerToSite(worker: WorkerEntity, siteId: Long, onDone: () -> Unit = {}, onError: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching { repo.assignWorkerToSite(worker, siteId) }
+                .onSuccess { onDone() }
+                .onFailure { onError() }
+        }
     }
 
     fun addRoleTag(tag: String) {
@@ -506,6 +528,33 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             runCatching { repo.deletePayment(payment) }
+                .onSuccess { onDone() }
+                .onFailure { onError() }
+        }
+    }
+
+    // --- Site Work Photo Gallery ---
+    fun addSitePhoto(
+        siteId: Long,
+        photoPath: String,
+        caption: String,
+        onError: () -> Unit = {},
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching { repo.addSitePhoto(siteId, photoPath, caption) }
+                .onSuccess { id -> if (id > 0L) onDone() else onError() }
+                .onFailure { onError() }
+        }
+    }
+
+    fun deleteSitePhoto(
+        photo: SitePhotoEntity,
+        onError: () -> Unit = {},
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching { repo.deleteSitePhoto(photo) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }

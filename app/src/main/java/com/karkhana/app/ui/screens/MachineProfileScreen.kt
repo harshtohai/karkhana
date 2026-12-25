@@ -1,5 +1,6 @@
 package com.karkhana.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +26,8 @@ fun MachineProfileScreen(
     machineId: Long,
     state: KarkhanaUiState,
     vm: KarkhanaViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     var deleting by remember { mutableStateOf(false) }
@@ -89,12 +91,27 @@ fun MachineProfileScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             StatusPill(stLabel, stFg, stBg)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(AppIcons.Site, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = if (onOpenSite != null) {
+                                    Modifier.clickable { onOpenSite(machine.currentSiteId) }
+                                        .padding(vertical = 4.dp)
+                                } else Modifier
+                            ) {
+                                Icon(
+                                    AppIcons.Site, null,
+                                    tint = if (onOpenSite != null) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                    modifier = Modifier.size(16.dp)
+                                )
                                 Text(
                                     "${s.currentLocation}: ${state.siteName(machine.currentSiteId, s)}",
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (onOpenSite != null) KarkhanaColors.Blue700 else KarkhanaColors.Slate900
                                 )
+                                if (onOpenSite != null) {
+                                    Icon(AppIcons.ChevronRight, s.viewSite, tint = KarkhanaColors.Blue700, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
                     }
@@ -122,7 +139,7 @@ fun MachineProfileScreen(
                     ChipSelectRow(
                         items = MachineState.ALL,
                         selected = machine.state,
-                        labelMapper = { machineStateStyle(it, s).first },
+                        labelMapper = { machineStateLabel(it, s) },
                         onSelect = { newState -> vm.updateMachineState(machine, newState) }
                     )
                 }

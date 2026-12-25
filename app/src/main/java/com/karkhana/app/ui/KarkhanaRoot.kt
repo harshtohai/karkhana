@@ -1,7 +1,13 @@
 package com.karkhana.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -12,6 +18,7 @@ import com.karkhana.app.ui.components.*
 import com.karkhana.app.ui.screens.*
 import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val HOME = "home"
@@ -28,12 +35,16 @@ private object Routes {
 }
 
 @Composable
-fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
+fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean = false) {
     val navController = rememberNavController()
 
     fun navigateSingle(route: String) {
         navController.navigate(route) { launchSingleTop = true }
     }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val s = com.karkhana.app.ui.strings.LocalStrings.current
 
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
     var showAddSite by rememberSaveable { mutableStateOf(false) }
@@ -42,11 +53,13 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
     var showAddPayment by rememberSaveable { mutableStateOf(false) }
     var moveMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
             HomeScreen(
                 state = state,
                 vm = vm,
+                isDark = isDark,
                 onOpenSite = { navigateSingle(Routes.site(it)) },
                 onOpenWorkers = { navigateSingle(Routes.WORKERS) },
                 onOpenMachines = { navigateSingle(Routes.MACHINES) },
@@ -108,7 +121,8 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
                 workerId = workerId,
                 state = state,
                 vm = vm,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenSite = { navigateSingle(Routes.site(it)) }
             )
         }
 
@@ -121,9 +135,19 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
                 machineId = machineId,
                 state = state,
                 vm = vm,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenSite = { navigateSingle(Routes.site(it)) }
             )
         }
+    }
+
+    androidx.compose.material3.SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = androidx.compose.ui.Modifier
+            .align(androidx.compose.ui.Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    )
     }
 
     if (showQuickActions) {
@@ -161,7 +185,24 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
             state = state,
             defaultSiteId = state.activeRealSites.firstOrNull()?.id,
             onSave = { name, phone, role, photo, siteId, wage, eff ->
-                vm.saveWorker(null, name, phone, role, photo, siteId, wage, eff)
+                vm.saveWorker(
+                    null, name, phone, role, photo, siteId, wage, eff,
+                    onDone = {
+                        if (siteId != null) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "$name ${s.addedToSite} ${state.siteName(siteId, s)}",
+                                    actionLabel = s.viewSite,
+                                    duration = androidx.compose.material3.SnackbarDuration.Short
+                                )
+                                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    navigateSingle(Routes.site(siteId))
+                                }
+                            }
+                        }
+                    }
+                )
                 showAddWorker = false
             },
             onDismiss = { showAddWorker = false }
@@ -174,7 +215,24 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState) {
             state = state,
             defaultSiteId = state.godownSite?.id,
             onSave = { name, type, serial, st, loc, photo, notes ->
-                vm.saveMachine(null, name, type, serial, st, loc, photo, notes)
+                vm.saveMachine(
+                    null, name, type, serial, st, loc, photo, notes,
+                    onDone = {
+                        if (loc > 0L) {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "$name ${s.addedToSite} ${state.siteName(loc, s)}",
+                                    actionLabel = s.viewSite,
+                                    duration = androidx.compose.material3.SnackbarDuration.Short
+                                )
+                                if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                                    navigateSingle(Routes.site(loc))
+                                }
+                            }
+                        }
+                    }
+                )
                 showAddMachine = false
             },
             onDismiss = { showAddMachine = false }

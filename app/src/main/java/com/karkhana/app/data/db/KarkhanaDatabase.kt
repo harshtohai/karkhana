@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -18,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MachineTransferEntity::class,
         ConsumableEntity::class,
         ConsumableLogEntity::class,
-        PaymentEntity::class
+        PaymentEntity::class,
+        SitePhotoEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class KarkhanaDatabase : RoomDatabase() {
@@ -33,9 +35,28 @@ abstract class KarkhanaDatabase : RoomDatabase() {
     abstract fun consumableDao(): ConsumableDao
     abstract fun consumableLogDao(): ConsumableLogDao
     abstract fun paymentDao(): PaymentDao
+    abstract fun sitePhotoDao(): SitePhotoDao
 
     companion object {
         const val DB_NAME = "karkhana.db"
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `site_photos` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `siteId` INTEGER NOT NULL,
+                        `photoPath` TEXT NOT NULL,
+                        `caption` TEXT NOT NULL DEFAULT '',
+                        `takenAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`siteId`) REFERENCES `sites`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_site_photos_siteId` ON `site_photos` (`siteId`)")
+            }
+        }
 
         @Volatile
         private var INSTANCE: KarkhanaDatabase? = null
@@ -48,6 +69,7 @@ abstract class KarkhanaDatabase : RoomDatabase() {
 
         private fun build(appContext: Context): KarkhanaDatabase {
             return Room.databaseBuilder(appContext, KarkhanaDatabase::class.java, DB_NAME)
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

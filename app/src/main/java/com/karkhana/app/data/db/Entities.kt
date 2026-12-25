@@ -301,3 +301,23 @@ data class ConsumableLogEntity(
     val note: String = "",
     val loggedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "site_photos",
+    foreignKeys = [
+        ForeignKey(
+            entity = SiteEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["siteId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("siteId")]
+)
+data class SitePhotoEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteId: Long,
+    val photoPath: String,
+    val caption: String = "",
+    val takenAt: Long = System.currentTimeMillis()
+)

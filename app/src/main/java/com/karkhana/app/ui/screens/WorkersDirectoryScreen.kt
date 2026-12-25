@@ -60,7 +60,7 @@ fun WorkersDirectoryScreen(
             ExtendedFloatingActionButton(
                 onClick = onAddWorker,
                 containerColor = KarkhanaColors.Amber600,
-                contentColor = KarkhanaColors.Slate900,
+                contentColor = KarkhanaColors.OnAmber,
                 icon = { Icon(AppIcons.Add, null) },
                 text = { Text(s.addWorker, fontWeight = FontWeight.Bold) }
             )

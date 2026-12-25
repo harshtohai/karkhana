@@ -4,11 +4,18 @@ import android.content.Context
 import com.karkhana.app.ui.strings.AppLang
 import org.json.JSONArray
 
+enum class AppThemeMode(val code: String) {
+    LIGHT("light"),
+    DARK("dark"),
+    SYSTEM("system")
+}
+
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("karkhana_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_LANG = "lang"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ROLE_TAGS = "role_tags"
         private const val KEY_PAID_BY_TAGS = "paid_by_tags"
         private const val KEY_LAST_BACKUP = "last_backup_ms"
@@ -36,6 +43,16 @@ class AppPrefs(context: Context) {
 
     fun setLang(lang: AppLang) {
         prefs.edit().putString(KEY_LANG, lang.code).apply()
+    }
+
+    fun getThemeMode(): AppThemeMode = when (prefs.getString(KEY_THEME_MODE, "light")) {
+        "dark" -> AppThemeMode.DARK
+        "system" -> AppThemeMode.SYSTEM
+        else -> AppThemeMode.LIGHT
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.code).apply()
     }
 
     fun getRoleTags(): List<String> = readList(KEY_ROLE_TAGS, DEFAULT_ROLE_TAGS)

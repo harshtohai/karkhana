@@ -69,6 +69,7 @@ fun SiteDetailScreen(
     var showAttDatePicker by rememberSaveable { mutableStateOf(false) }
 
     var showAddWorker by rememberSaveable { mutableStateOf(false) }
+    var showCreateNewWorker by rememberSaveable { mutableStateOf(false) }
     var showAddMachine by rememberSaveable { mutableStateOf(false) }
     var moveTargetMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAddConsumable by rememberSaveable { mutableStateOf(false) }
@@ -79,10 +80,13 @@ fun SiteDetailScreen(
     var editPaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showEditSite by rememberSaveable { mutableStateOf(false) }
     var showDeleteSite by rememberSaveable { mutableStateOf(false) }
+    var showAddSitePhoto by rememberSaveable { mutableStateOf(false) }
+    var viewingSitePhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
     var exporting by remember { mutableStateOf(false) }
 
     val siteWorkers = remember(state.workers, siteId) { state.workers.filter { it.currentSiteId == siteId } }
     val siteMachines = remember(state.machines, siteId) { state.machines.filter { it.currentSiteId == siteId } }
+    val sitePhotos = remember(state.sitePhotos, siteId) { state.sitePhotos.filter { it.siteId == siteId } }
     val siteConsumables = remember(state.consumables, state.consumableLogs, siteId) {
         state.consumables.filter { it.siteId == siteId }.map { it to state.consumableBalance(it.id) }
     }
@@ -98,6 +102,7 @@ fun SiteDetailScreen(
         listOf(s.workers, s.machines, s.hisab, s.info)
     }
     val effectiveTab = selectedTab.coerceIn(0, tabs.lastIndex)
+    val infoTabIndex = tabs.lastIndex
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
@@ -116,9 +121,42 @@ fun SiteDetailScreen(
                         }
                     }
                 )
+                if (!site.isGodown) {
+                    val (hdrLabel, hdrFg, hdrBg) = siteStatusStyle(site.status, s)
+                    val elapsedDays = DateUtil.daysElapsed(site.createdAt)
+                    val elapsedText = if (elapsedDays == 0) s.dayOne
+                        else "${DateUtil.formatShortDateFromMs(site.createdAt)} • $elapsedDays ${s.daysRunningSuffix}"
+                    Surface(color = KarkhanaColors.CardWhite) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatusPill(hdrLabel, hdrFg, hdrBg)
+                            Text(
+                                elapsedText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KarkhanaColors.Slate600,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatusPill(
+                                label = "${sitePhotos.size} ${s.photosLabel}",
+                                textColor = KarkhanaColors.Blue700,
+                                bgColor = KarkhanaColors.Blue100,
+                                icon = AppIcons.Gallery,
+                                modifier = Modifier.clickable { selectedTab = infoTabIndex }
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = KarkhanaColors.Slate200)
+                }
                 TabRow(
                     selectedTabIndex = effectiveTab,
-                    containerColor = Color.White,
+                    containerColor = KarkhanaColors.CardWhite,
                     contentColor = KarkhanaColors.Slate900
                 ) {
                     tabs.forEachIndexed { idx, label ->
@@ -144,13 +182,14 @@ fun SiteDetailScreen(
                 !site.isGodown && effectiveTab == 0 -> Triple(s.addWorker, AppIcons.Add) { showAddWorker = true }
                 !site.isGodown && effectiveTab == 1 -> Triple(s.addMachine, AppIcons.Add) { showAddMachine = true }
                 !site.isGodown && effectiveTab == 2 -> Triple(s.addPayment, AppIcons.Add) { showAddPayment = true }
+                !site.isGodown && effectiveTab == 3 -> Triple(s.addWorkPhoto, AppIcons.Camera) { showAddSitePhoto = true }
                 else -> null
             }
             fabConfig?.let { (label, icon, act) ->
                 ExtendedFloatingActionButton(
                     onClick = act,
                     containerColor = KarkhanaColors.Amber600,
-                    contentColor = KarkhanaColors.Slate900,
+                    contentColor = KarkhanaColors.OnAmber,
                     icon = { Icon(icon, null) },
                     text = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
@@ -228,14 +267,24 @@ fun SiteDetailScreen(
                                         )
                                     }
                                 }
+                                val isTodayOrFuture = attDate >= DateUtil.todayIso()
                                 IconButton(
-                                    onClick = { attDate = DateUtil.shiftDateIso(attDate, 1) },
+                                    onClick = {
+                                        val next = DateUtil.shiftDateIso(attDate, 1)
+                                        if (next <= DateUtil.todayIso()) attDate = next
+                                    },
+                                    enabled = !isTodayOrFuture,
                                     modifier = Modifier.size(48.dp)
                                 ) {
-                                    Icon(AppIcons.ChevronRight, s.next)
+                                    Icon(
+                                        AppIcons.ChevronRight,
+                                        s.next,
+                                        tint = if (isTodayOrFuture) KarkhanaColors.Slate300 else KarkhanaColors.Slate900
+                                    )
                                 }
                             }
                             if (siteWorkers.isNotEmpty()) {
+                                val isFuture = UiValidators.isFutureIsoDate(attDate)
                                 Spacer(Modifier.height(6.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     if (attDate != DateUtil.todayIso()) {
@@ -247,6 +296,10 @@ fun SiteDetailScreen(
                                     Button(
                                         onClick = {
                                             val capturedDate = attDate
+                                            if (UiValidators.isFutureIsoDate(capturedDate)) {
+                                                scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                                return@Button
+                                            }
                                             vm.markAllPresent(
                                                 siteWorkers, siteId, capturedDate,
                                                 onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
@@ -265,9 +318,10 @@ fun SiteDetailScreen(
                                                 }
                                             )
                                         },
+                                        enabled = !isFuture,
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = KarkhanaColors.Slate900,
-                                            contentColor = Color.White
+                                            containerColor = KarkhanaColors.SelectedChipBg,
+                                            contentColor = KarkhanaColors.SelectedChipText
                                         ),
                                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                     ) {
@@ -306,6 +360,15 @@ fun SiteDetailScreen(
                                             StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
                                             Text("${MoneyUtil.formatPaise(wage)}${s.perDay}", style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate600)
                                         }
+                                        if (att != null && att.siteId != siteId) {
+                                            Text(
+                                                "${s.markedAt} ${state.siteName(att.siteId, s)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Amber700,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(s.pendingLabel, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
@@ -317,16 +380,20 @@ fun SiteDetailScreen(
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                // 1-tap attendance pills (48dp+ thumb target, balanced weights for Hindi labels)
+                                // 1-tap attendance pills (48dp+ thumb target, clear plain labels, no future dates)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AttPill(
-                                        label = "${s.presentShort} • ${s.present}",
+                                        label = s.presentPill,
                                         selected = att?.status == AttendanceStatus.PRESENT,
                                         fg = KarkhanaColors.Green700,
                                         bg = KarkhanaColors.Green100,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
+                                        if (UiValidators.isFutureIsoDate(capturedDate)) {
+                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            return@AttPill
+                                        }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.PRESENT,
                                             onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
@@ -340,13 +407,17 @@ fun SiteDetailScreen(
                                         )
                                     }
                                     AttPill(
-                                        label = s.halfShort,
+                                        label = "½ ${s.halfPill}",
                                         selected = att?.status == AttendanceStatus.HALF_DAY,
                                         fg = KarkhanaColors.Amber700,
                                         bg = KarkhanaColors.Amber100,
-                                        modifier = Modifier.weight(0.62f)
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
+                                        if (UiValidators.isFutureIsoDate(capturedDate)) {
+                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            return@AttPill
+                                        }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.HALF_DAY,
                                             onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
@@ -360,13 +431,17 @@ fun SiteDetailScreen(
                                         )
                                     }
                                     AttPill(
-                                        label = "${s.absentShort} • ${s.absent}",
+                                        label = s.absentPill,
                                         selected = att?.status == AttendanceStatus.ABSENT,
                                         fg = KarkhanaColors.Red700,
                                         bg = KarkhanaColors.Red100,
-                                        modifier = Modifier.weight(1.1f)
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
+                                        if (UiValidators.isFutureIsoDate(capturedDate)) {
+                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            return@AttPill
+                                        }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.ABSENT,
                                             onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
@@ -423,9 +498,11 @@ fun SiteDetailScreen(
                                     OutlinedButton(
                                         onClick = { moveTargetMachineId = m.id },
                                         modifier = Modifier.heightIn(min = 48.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp)
                                     ) {
-                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(18.dp))
+                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(s.moveShort, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -524,36 +601,40 @@ fun SiteDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
-                        KarkhanaCard(bgColor = KarkhanaColors.Slate900, borderColor = KarkhanaColors.Slate900) {
-                            Text(s.profitLoss, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate300)
+                        KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder) {
+                            Text(s.profitLoss, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.HeroSubText)
                             TabularMoneyText(
                                 MoneyUtil.formatPaise(fin.profitLossPaise, true),
-                                color = if (fin.profitLossPaise >= 0) KarkhanaColors.Green100 else KarkhanaColors.Red100,
-                                fontSizeSp = 26
+                                color = if (fin.profitLossPaise >= 0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
+                                fontSizeSp = 28
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(s.returnsIncome, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    TabularMoneyText(MoneyUtil.formatPaise(fin.returnsInPaise), color = KarkhanaColors.Green100, fontSizeSp = 15)
+                                    Text(s.paymentReceived, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText(MoneyUtil.formatPaise(fin.returnsInPaise), color = Color(0xFFDCFCE7), fontSizeSp = 16)
                                 }
                                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text(s.totalCommitted, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate300, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    TabularMoneyText(MoneyUtil.formatPaise(fin.totalCommittedSpentPaise), color = KarkhanaColors.Amber100, fontSizeSp = 15)
+                                    Text(s.totalSiteCost, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText(MoneyUtil.formatPaise(fin.totalCommittedSpentPaise), color = Color(0xFFFEF3C7), fontSizeSp = 16)
                                 }
                             }
                         }
                     }
 
                     item {
-                        KarkhanaCard(contentPadding = 12.dp) {
-                            FinRow(s.wagesEarned, MoneyUtil.formatPaise(fin.wagesEarnedPaise), KarkhanaColors.Slate900)
-                            FinRow(s.actuallyPaid, MoneyUtil.formatPaise(fin.workerPaidPaise), KarkhanaColors.Slate600)
-                            FinRow(s.workerPendingDue, MoneyUtil.formatPaise(fin.workerPendingDuePaise), KarkhanaColors.Amber700, bold = true)
-                            HorizontalDivider(Modifier.padding(vertical = 6.dp), color = KarkhanaColors.Slate200)
-                            FinRow(s.otherExpenses, MoneyUtil.formatPaise(fin.otherExpensesPaise), KarkhanaColors.Red700)
-                            FinRow(s.actualCashOut, MoneyUtil.formatPaise(fin.actualCashOutPaise), KarkhanaColors.Slate600)
-                            FinRow(s.cashInHand, MoneyUtil.formatPaise(fin.cashInHandPaise, true), if (fin.cashInHandPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700, bold = true)
+                        KarkhanaCard(contentPadding = 14.dp) {
+                            FinRow("1. ${s.spentOnWorkers}", MoneyUtil.formatPaise(fin.wagesEarnedPaise), KarkhanaColors.Slate900, bold = true)
+                            Text(
+                                "${s.paidLabel}: ${MoneyUtil.formatPaise(fin.workerPaidPaise)}  •  ${s.stillToGive}: ${MoneyUtil.formatPaise(fin.workerPendingDuePaise)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (fin.workerPendingDuePaise > 0) KarkhanaColors.Amber700 else KarkhanaColors.Slate600,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                            FinRow("2. ${s.spentOnMaterialMachines}", MoneyUtil.formatPaise(fin.otherExpensesPaise), KarkhanaColors.Slate900, bold = true)
+                            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = KarkhanaColors.Slate200)
+                            FinRow("= ${s.totalSiteCost}", MoneyUtil.formatPaise(fin.totalCommittedSpentPaise), KarkhanaColors.Red700, bold = true)
+                            FinRow(s.paymentReceived, MoneyUtil.formatPaise(fin.returnsInPaise), KarkhanaColors.Green700, bold = true)
                         }
                     }
 
@@ -638,6 +719,7 @@ fun SiteDetailScreen(
                             PaymentListCard(
                                 p = p,
                                 state = state,
+                                onOpenWorker = onOpenWorker,
                                 onEdit = { editPaymentId = p.id },
                                 onDelete = {
                                     vm.deletePayment(
@@ -672,6 +754,15 @@ fun SiteDetailScreen(
                                     Text(if (site.isGodown) s.godown else site.name, style = MaterialTheme.typography.titleLarge)
                                     val (lbl, fg, bg) = siteStatusStyle(site.status, s)
                                     StatusPill(lbl, fg, bg)
+                                    if (!site.isGodown) {
+                                        val dCount = DateUtil.daysElapsed(site.createdAt)
+                                        Text(
+                                            if (dCount == 0) s.dayOne
+                                            else "${s.startedLabel} ${DateUtil.formatDateTime(site.createdAt)} • $dCount ${s.daysRunningSuffix}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KarkhanaColors.Slate600
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
@@ -704,12 +795,77 @@ fun SiteDetailScreen(
                     if (!site.isGodown) {
                         item {
                             KarkhanaCard(contentPadding = 12.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${s.workPhotos} (${sitePhotos.size})", style = MaterialTheme.typography.titleMedium)
+                                    TextButton(
+                                        onClick = { showAddSitePhoto = true },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(AppIcons.Camera, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(s.addWorkPhoto, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (sitePhotos.isEmpty()) {
+                                    Text(
+                                        s.noPhotosYet,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = KarkhanaColors.Slate600,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                } else {
+                                    Spacer(Modifier.height(6.dp))
+                                    sitePhotos.chunked(3).forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowItems.forEach { sp ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { viewingSitePhotoId = sp.id }
+                                                ) {
+                                                    LocalPhotoImage(
+                                                        photoPath = sp.photoPath,
+                                                        fallbackIcon = AppIcons.Gallery,
+                                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                                        sizePx = 320,
+                                                        contentDescription = sp.caption.ifBlank { s.workPhotos }
+                                                    )
+                                                    if (sp.caption.isNotBlank()) {
+                                                        Text(
+                                                            sp.caption,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = KarkhanaColors.Slate600,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.padding(top = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            repeat(3 - rowItems.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            KarkhanaCard(contentPadding = 12.dp) {
                                 Text(s.changeStatus, style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.height(8.dp))
                                 ChipSelectRow(
                                     items = SiteStatus.ALL,
                                     selected = site.status,
-                                    labelMapper = { siteStatusStyle(it, s).first },
+                                    labelMapper = { siteStatusLabel(it, s) },
                                     onSelect = { newSt -> vm.saveSite(site.copy(status = newSt)) }
                                 )
                             }
@@ -734,6 +890,7 @@ fun SiteDetailScreen(
     if (showAttDatePicker) {
         KarkhanaDatePickerDialog(
             initialDateIso = attDate,
+            disallowFuture = true,
             onPicked = { attDate = it },
             onDismiss = { showAttDatePicker = false }
         )
@@ -741,13 +898,34 @@ fun SiteDetailScreen(
 
     // Bottom sheets
     if (showAddWorker) {
+        AddWorkerToSiteSheet(
+            siteId = siteId,
+            state = state,
+            onCreateNew = { showCreateNewWorker = true },
+            onPickExisting = { worker ->
+                vm.assignWorkerToSite(
+                    worker,
+                    siteId,
+                    onDone = {
+                        showAddWorker = false
+                        scope.launch { snackbarHostState.showSnackbar("${worker.name} → ${site.name}") }
+                    },
+                    onError = {
+                        scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                    }
+                )
+            },
+            onDismiss = { showAddWorker = false }
+        )
+    }
+    if (showCreateNewWorker) {
         WorkerFormSheet(
             existing = null, state = state, defaultSiteId = siteId,
             onSave = { name, phone, role, photo, sid, wage, eff ->
                 vm.saveWorker(null, name, phone, role, photo, sid, wage, eff)
-                showAddWorker = false
+                showCreateNewWorker = false
             },
-            onDismiss = { showAddWorker = false }
+            onDismiss = { showCreateNewWorker = false }
         )
     }
     if (showAddMachine) {
@@ -889,6 +1067,97 @@ fun SiteDetailScreen(
             onDismiss = { showDeleteSite = false }
         )
     }
+    if (showAddSitePhoto) {
+        var newPhotoPath by remember { mutableStateOf<String?>(null) }
+        var caption by remember { mutableStateOf("") }
+        var savingPhoto by remember { mutableStateOf(false) }
+        KarkhanaSheet(
+            title = s.addWorkPhoto,
+            onDismiss = { if (!savingPhoto) showAddSitePhoto = false }
+        ) {
+            PhotoPickerRow(newPhotoPath, "work", AppIcons.Gallery) { newPhotoPath = it }
+            OutlinedTextField(
+                value = caption,
+                onValueChange = { caption = it },
+                label = { Text(s.captionOptional) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                onClick = {
+                    val path = newPhotoPath ?: return@Button
+                    if (savingPhoto) return@Button
+                    savingPhoto = true
+                    vm.addSitePhoto(
+                        siteId = siteId,
+                        photoPath = path,
+                        caption = caption,
+                        onError = {
+                            savingPhoto = false
+                            scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                        },
+                        onDone = { showAddSitePhoto = false }
+                    )
+                },
+                enabled = !newPhotoPath.isNullOrBlank() && !savingPhoto,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (savingPhoto) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    viewingSitePhotoId?.let { pid ->
+        val sp = sitePhotos.firstOrNull { it.id == pid }
+        if (sp == null) {
+            viewingSitePhotoId = null
+        } else {
+            AlertDialog(
+                onDismissRequest = { viewingSitePhotoId = null },
+                title = {
+                    Text(
+                        sp.caption.ifBlank { s.workPhotos },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LocalPhotoImage(
+                            photoPath = sp.photoPath,
+                            fallbackIcon = AppIcons.Gallery,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                            sizePx = 960,
+                            contentDescription = sp.caption.ifBlank { s.workPhotos }
+                        )
+                        Text(
+                            DateUtil.formatDateTime(sp.takenAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KarkhanaColors.Slate600
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewingSitePhotoId = null }) {
+                        Text(s.close, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            viewingSitePhotoId = null
+                            vm.deleteSitePhoto(
+                                sp,
+                                onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
+                            )
+                        }
+                    ) {
+                        Text(s.delete, color = KarkhanaColors.Red700)
+                    }
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -916,7 +1185,9 @@ private fun AttPill(
     ) {
         Text(
             label,
-            color = if (selected) Color.White else fg,
+            color = if (selected) {
+                if (KarkhanaColors.palette.isDark) Color(0xFF0F172A) else Color.White
+            } else fg,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -961,6 +1232,9 @@ private fun InfoRow(label: String, value: String) {
 fun PaymentListCard(
     p: PaymentEntity,
     state: KarkhanaUiState,
+    showSiteBadge: Boolean = false,
+    onOpenSite: ((Long) -> Unit)? = null,
+    onOpenWorker: ((Long) -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onDelete: () -> Unit
 ) {
@@ -1001,6 +1275,25 @@ fun PaymentListCard(
                 ) {
                     StatusPill(paymentModeLabel(p.mode, s), KarkhanaColors.Slate900, KarkhanaColors.Gray100)
                     StatusPill(p.paidByTag, KarkhanaColors.Amber700, KarkhanaColors.Amber50)
+                    if (showSiteBadge) {
+                        StatusPill(
+                            label = state.siteName(p.siteId, s),
+                            textColor = KarkhanaColors.Blue700,
+                            bgColor = KarkhanaColors.Blue100,
+                            icon = AppIcons.Site,
+                            modifier = if (onOpenSite != null) Modifier.clickable { onOpenSite(p.siteId) } else Modifier
+                        )
+                    }
+                    val linkedWorker = p.workerId?.let { wid -> state.workers.firstOrNull { it.id == wid } }
+                    if (linkedWorker != null && onOpenWorker != null) {
+                        StatusPill(
+                            label = linkedWorker.name,
+                            textColor = KarkhanaColors.Blue700,
+                            bgColor = KarkhanaColors.Blue100,
+                            icon = AppIcons.Person,
+                            modifier = Modifier.clickable { onOpenWorker(linkedWorker.id) }
+                        )
+                    }
                     Text(
                         DateUtil.formatShort(p.date),
                         style = MaterialTheme.typography.labelSmall,

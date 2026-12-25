@@ -103,6 +103,25 @@ object DateUtil {
 
     fun formatDateTime(epochMs: Long): String = dateTimeFmt.get()!!.format(Date(epochMs))
 
+    fun formatShortDateFromMs(epochMs: Long): String = shortFmt.get()!!.format(Date(epochMs))
+
+    /** Calendar days elapsed since startEpochMs (0 on start day, never negative). */
+    fun daysElapsed(startEpochMs: Long, nowMs: Long = System.currentTimeMillis()): Int {
+        if (nowMs <= startEpochMs) return 0
+        val startCal = Calendar.getInstance().apply {
+            timeInMillis = startEpochMs
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val nowCal = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val diffDays = ((nowCal.timeInMillis - startCal.timeInMillis) / 86_400_000L).toInt()
+        return diffDays.coerceAtLeast(0)
+    }
+
     fun formatMonthLabel(ym: String): String {
         val (year, month) = parseYearMonthStrict(ym) ?: return ym
         val cal = Calendar.getInstance().apply {

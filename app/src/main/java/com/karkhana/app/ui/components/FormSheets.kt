@@ -37,7 +37,7 @@ fun KarkhanaSheet(
     val s = LocalStrings.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.White,
+        containerColor = KarkhanaColors.CardWhite,
         dragHandle = { BottomSheetDefaults.DragHandle(color = KarkhanaColors.Slate300) }
     ) {
         Column(
@@ -257,7 +257,7 @@ fun SiteFormSheet(
         ChipSelectRow(
             items = SiteStatus.ALL,
             selected = status,
-            labelMapper = { siteStatusStyle(it, s).first },
+            labelMapper = { siteStatusLabel(it, s) },
             onSelect = { status = it }
         )
         OutlinedTextField(
@@ -304,7 +304,12 @@ fun WorkerFormSheet(
     var roleTag by remember { mutableStateOf(existing?.roleTag ?: state.roleTags.firstOrNull() ?: "Helper") }
     var customRole by remember { mutableStateOf("") }
     var photoPath by remember { mutableStateOf(existing?.photoPath) }
-    var siteId by remember { mutableStateOf<Long?>(existing?.currentSiteId ?: defaultSiteId ?: state.activeRealSites.firstOrNull()?.id) }
+    var siteId by remember {
+        mutableStateOf<Long?>(
+            if (existing != null) existing.currentSiteId
+            else (defaultSiteId ?: state.activeRealSites.firstOrNull()?.id)
+        )
+    }
     val existingWage = existing?.let { state.latestWagePaise(it.id) } ?: 0L
     var wageText by remember { mutableStateOf(if (existing == null) "" else MoneyUtil.paiseToInput(existingWage)) }
     // Default to latest rate's effectiveFrom when editing so phone/name edits don't create duplicate wage rows
@@ -452,7 +457,7 @@ fun MachineFormSheet(
         ChipSelectRow(
             items = MachineState.ALL,
             selected = machineState,
-            labelMapper = { machineStateStyle(it, s).first },
+            labelMapper = { machineStateLabel(it, s) },
             onSelect = { machineState = it }
         )
         if (state.sites.isNotEmpty()) {
@@ -523,7 +528,7 @@ fun MoveMachineSheet(
             ChipSelectRow(
                 items = MachineState.ALL,
                 selected = newState,
-                labelMapper = { machineStateStyle(it, s).first },
+                labelMapper = { machineStateLabel(it, s) },
                 onSelect = { newState = it }
             )
             PhotoPickerRow(photoPath, "transfer", AppIcons.Wrench) { photoPath = it }
@@ -798,13 +803,34 @@ fun PaymentFormSheet(
     val amtInvalid = amountText.isNotBlank() && amtPaise == null
     val dateValid = UiValidators.isValidIsoDate(date)
 
+    val isWorkerMode = defaultWorkerId != null && existing == null
+    val categoryChoices = if (isWorkerMode || (existing != null && PaymentCategory.isWorkerPayment(existing.category))) {
+        listOf(PaymentCategory.WORKER_ADVANCE, PaymentCategory.WAGE_SETTLEMENT)
+    } else {
+        listOf(
+            PaymentCategory.CLIENT_RETURN,
+            PaymentCategory.MATERIAL,
+            PaymentCategory.TRANSPORT,
+            PaymentCategory.MACHINE_REPAIR,
+            PaymentCategory.FOOD_MISC,
+            PaymentCategory.WORKER_ADVANCE,
+            PaymentCategory.WAGE_SETTLEMENT
+        )
+    }
+
+    val sheetTitle = when {
+        existing != null -> s.editPayment
+        prefillWorker != null && defaultWorkerId != null -> "${s.addPayment}: ${prefillWorker.name}"
+        else -> s.addPayment
+    }
+
     KarkhanaSheet(
-        title = if (existing == null) s.addPayment else s.editPayment,
+        title = sheetTitle,
         onDismiss = { if (!saving) onDismiss() }
     ) {
         Text(s.paymentType, style = MaterialTheme.typography.titleSmall)
         ChipSelectRow(
-            items = PaymentCategory.ALL,
+            items = categoryChoices,
             selected = category,
             labelMapper = { paymentCategoryLabel(it, s) },
             onSelect = { nextCat ->
@@ -820,7 +846,7 @@ fun PaymentFormSheet(
             }
         )
 
-        if (realSites.size > 1) {
+        if (realSites.size > 1 && (!isWorkerMode || prefillWorker?.currentSiteId == null)) {
             Text(s.assignSite, style = MaterialTheme.typography.titleSmall)
             ChipSelectRow(
                 items = realSites.map { it.id.toString() },
@@ -830,7 +856,6 @@ fun PaymentFormSheet(
                     idStr.toLongOrNull()?.let { nextSite ->
                         if (nextSite != siteId) {
                             siteId = nextSite
-                            // Clear worker when switching site only if worker doesn't belong and wasn't explicitly pre-locked
                             if (defaultWorkerId == null) {
                                 val currentWorker = state.workers.firstOrNull { it.id == workerId }
                                 if (currentWorker != null && currentWorker.currentSiteId != nextSite) {
@@ -843,8 +868,8 @@ fun PaymentFormSheet(
             )
         }
 
-        if (needsWorker) {
-            val workerChoices = state.workers.filter { it.currentSiteId == siteId }.ifEmpty { state.workers }
+        if (needsWorker && !isWorkerMode) {
+            val workerChoices = state.workers.sortedBy { if (it.currentSiteId == siteId) 0 else 1 }
             if (workerChoices.isEmpty()) {
                 Text(s.noWorkersHint, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Red700)
             } else {
@@ -966,6 +991,108 @@ fun PaymentFormSheet(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
         ) {
             Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun AddWorkerToSiteSheet(
+    siteId: Long,
+    state: KarkhanaUiState,
+    onCreateNew: () -> Unit,
+    onPickExisting: (WorkerEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalStrings.current
+    var query by remember { mutableStateOf("") }
+    val candidates = remember(state.workers, siteId, query) {
+        state.workers
+            .filter { it.currentSiteId != siteId }
+            .filter {
+                query.isBlank() ||
+                    it.name.contains(query, ignoreCase = true) ||
+                    it.roleTag.contains(query, ignoreCase = true) ||
+                    it.phone.contains(query, ignoreCase = true)
+            }
+            .sortedBy { if (it.currentSiteId == null) 0 else 1 } // Unassigned workers first!
+    }
+
+    KarkhanaSheet(title = s.addWorker, onDismiss = onDismiss) {
+        Button(
+            onClick = { onDismiss(); onCreateNew() },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = KarkhanaColors.Amber600,
+                contentColor = KarkhanaColors.OnAmber
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Icon(AppIcons.Add, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(s.createNewWorker, fontWeight = FontWeight.Bold)
+        }
+
+        HorizontalDivider(color = KarkhanaColors.Slate200)
+        Text(s.pickExistingWorker, style = MaterialTheme.typography.titleSmall)
+
+        val anyOther = state.workers.any { it.currentSiteId != siteId }
+        if (!anyOther) {
+            Text(s.noOtherWorkers, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(s.searchHint) },
+                leadingIcon = { Icon(AppIcons.Search, null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (candidates.isEmpty()) {
+                Text(s.noMatchingResults, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                candidates.forEach { w ->
+                    val wage = state.latestWagePaise(w.id)
+                    KarkhanaCard(contentPadding = 10.dp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            LocalPhotoImage(
+                                photoPath = w.photoPath,
+                                fallbackIcon = AppIcons.Person,
+                                modifier = Modifier.size(44.dp),
+                                isCircular = true
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(w.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${w.roleTag} • ${MoneyUtil.formatPaise(wage)}${s.perDay}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = KarkhanaColors.Slate600
+                                )
+                                Text(
+                                    state.siteName(w.currentSiteId, s),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (w.currentSiteId == null) KarkhanaColors.Green700 else KarkhanaColors.Amber700,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onPickExisting(w) },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    if (w.currentSiteId == null) s.addToSite else s.moveHere,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

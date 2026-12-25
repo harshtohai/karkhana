@@ -316,4 +316,31 @@ object AppIcons {
             }
         }
     }
+
+    val Sun: ImageVector by lazy {
+        icon("Sun") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
+                moveTo(12f, 16f); arcTo(4f, 4f, 0f, true, true, 11.99f, 16f)
+                moveTo(12f, 2f); lineTo(12f, 4.5f)
+                moveTo(12f, 19.5f); lineTo(12f, 22f)
+                moveTo(2f, 12f); lineTo(4.5f, 12f)
+                moveTo(19.5f, 12f); lineTo(22f, 12f)
+                moveTo(4.9f, 4.9f); lineTo(6.7f, 6.7f)
+                moveTo(17.3f, 17.3f); lineTo(19.1f, 19.1f)
+                moveTo(19.1f, 4.9f); lineTo(17.3f, 6.7f)
+                moveTo(6.7f, 17.3f); lineTo(4.9f, 19.1f)
+            }
+        }
+    }
+
+    val Moon: ImageVector by lazy {
+        icon("Moon") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(20.5f, 14.2f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 9.8f, 3.5f)
+                arcTo(6.8f, 6.8f, 0f, false, false, 20.5f, 14.2f)
+                close()
+            }
+        }
+    }
 }

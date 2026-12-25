@@ -178,3 +178,18 @@ interface PaymentDao {
     @Delete
     suspend fun delete(payment: PaymentEntity)
 }
+
+@Dao
+interface SitePhotoDao {
+    @Query("SELECT * FROM site_photos ORDER BY takenAt DESC, id DESC")
+    fun observeAll(): Flow<List<SitePhotoEntity>>
+
+    @Query("SELECT * FROM site_photos WHERE siteId = :siteId")
+    suspend fun getForSite(siteId: Long): List<SitePhotoEntity>
+
+    @Insert
+    suspend fun insert(photo: SitePhotoEntity): Long
+
+    @Delete
+    suspend fun delete(photo: SitePhotoEntity)
+}

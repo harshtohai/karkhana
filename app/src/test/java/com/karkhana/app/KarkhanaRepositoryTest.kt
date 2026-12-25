@@ -399,4 +399,82 @@ class KarkhanaRepositoryTest {
         assertEquals(360_000L, ledger.balanceDuePaise)
         assertFalse(ledger.balanceDuePaise < 0L)
     }
+
+    @Test
+    fun rejectsFutureAttendanceDatesInSetAndBulk() = runBlocking {
+        val site = repo.saveSite(SiteEntity(name = "Site Future"))
+        val w = repo.saveWorker(null, "Kiran", "", "Helper", null, site, 60_000L, "2026-12-01")
+        val workerEntity = db.workerDao().getById(w)!!
+        val tomorrow = com.karkhana.app.util.DateUtil.shiftDateIso(com.karkhana.app.util.DateUtil.todayIso(), 1)
+
+        var threwSingle = false
+        try {
+            repo.setAttendance(w, site, tomorrow, AttendanceStatus.PRESENT)
+        } catch (_: IllegalArgumentException) {
+            threwSingle = true
+        }
+        assertTrue("setAttendance must reject future date $tomorrow", threwSingle)
+
+        var threwBulk = false
+        try {
+            repo.markAllPresent(listOf(workerEntity), site, tomorrow)
+        } catch (_: IllegalArgumentException) {
+            threwBulk = true
+        }
+        assertTrue("markAllPresent must reject future date $tomorrow", threwBulk)
+        assertTrue(repo.attendanceFlow.first().isEmpty())
+    }
+
+    @Test
+    fun assignWorkerToSiteUpdatesCurrentSiteAndKeepsOldAttendance() = runBlocking {
+        val siteA = repo.saveSite(SiteEntity(name = "Site Alpha"))
+        val siteB = repo.saveSite(SiteEntity(name = "Site Beta"))
+        val wId = repo.saveWorker(null, "Mahesh", "9000011111", "Welder", null, siteA, 80_000L, "2026-12-01")
+        repo.setAttendance(wId, siteA, "2026-12-10", AttendanceStatus.PRESENT)
+
+        val worker = db.workerDao().getById(wId)!!
+        repo.assignWorkerToSite(worker, siteB)
+
+        val updated = db.workerDao().getById(wId)!!
+        assertEquals(siteB, updated.currentSiteId)
+        val att = repo.attendanceFlow.first()
+        assertEquals(1, att.size)
+        assertEquals(siteA, att.first().siteId)
+    }
+
+    @Test
+    fun siteWorkPhotosCrudAndCascadeOnSiteDelete() = runBlocking {
+        val site = repo.saveSite(SiteEntity(name = "Gallery Site"))
+        val p1 = repo.addSitePhoto(site, "work_1.jpg", "Truss welding")
+        val p2 = repo.addSitePhoto(site, "work_2.jpg", "Roof sheet done")
+        assertTrue(p1 > 0L && p2 > 0L)
+
+        val photos = repo.sitePhotosFlow.first()
+        assertEquals(2, photos.size)
+        assertEquals(listOf("Roof sheet done", "Truss welding"), photos.map { it.caption }.sorted())
+
+        val first = photos.first { it.id == p1 }
+        repo.deleteSitePhoto(first)
+        assertEquals(1, repo.sitePhotosFlow.first().size)
+
+        // Deleting an empty site cascades its remaining gallery photos cleanly
+        val siteEntity = db.siteDao().getById(site)!!
+        assertTrue(repo.deleteSite(siteEntity))
+        assertTrue(repo.sitePhotosFlow.first().isEmpty())
+    }
+
+    @Test
+    fun editingUnassignedWorkerKeepsNullSite() = runBlocking {
+        val site = repo.saveSite(SiteEntity(name = "Active Site"))
+        val wId = repo.saveWorker(null, "Bench Worker", "9000022222", "Helper", null, null, 50_000L, "2026-12-01")
+        val w = db.workerDao().getById(wId)!!
+        assertNull(w.currentSiteId)
+
+        // Edit phone while passing currentSiteId = null
+        repo.saveWorker(w, "Bench Worker", "9999988888", "Helper", null, null, 50_000L, "2026-12-01")
+        val after = db.workerDao().getById(wId)!!
+        assertNull(after.currentSiteId)
+        assertEquals("9999988888", after.phone)
+        assertEquals(0, repo.workersFlow.first().count { it.currentSiteId == site })
+    }
 }

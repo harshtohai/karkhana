@@ -85,6 +85,11 @@ fun SettingsScreen(
                                 { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
                             } else null,
                             label = { Text("English", fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = KarkhanaColors.SelectedChipBg,
+                                selectedLabelColor = KarkhanaColors.SelectedChipText,
+                                selectedLeadingIconColor = KarkhanaColors.SelectedChipText
+                            ),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         )
                         FilterChip(
@@ -94,8 +99,44 @@ fun SettingsScreen(
                                 { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
                             } else null,
                             label = { Text("हिन्दी (Hindi)", fontWeight = FontWeight.Bold) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = KarkhanaColors.SelectedChipBg,
+                                selectedLabelColor = KarkhanaColors.SelectedChipText,
+                                selectedLeadingIconColor = KarkhanaColors.SelectedChipText
+                            ),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         )
+                    }
+                }
+            }
+
+            // Theme / Dark Mode Toggle
+            item {
+                KarkhanaCard {
+                    Text(s.themeTitle, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            com.karkhana.app.data.prefs.AppThemeMode.LIGHT to s.themeLight,
+                            com.karkhana.app.data.prefs.AppThemeMode.DARK to s.themeDark,
+                            com.karkhana.app.data.prefs.AppThemeMode.SYSTEM to s.themeSystem
+                        ).forEach { (mode, label) ->
+                            val selected = state.themeMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { vm.setThemeMode(mode) },
+                                leadingIcon = if (selected) {
+                                    { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = KarkhanaColors.SelectedChipBg,
+                                    selectedLabelColor = KarkhanaColors.SelectedChipText,
+                                    selectedLeadingIconColor = KarkhanaColors.SelectedChipText
+                                ),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            )
+                        }
                     }
                 }
             }

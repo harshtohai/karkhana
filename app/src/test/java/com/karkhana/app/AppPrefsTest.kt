@@ -95,4 +95,13 @@ class AppPrefsTest {
         assertEquals(AppPrefs.DEFAULT_ROLE_TAGS, prefs.getRoleTags())
         assertEquals(AppPrefs.DEFAULT_PAID_BY_TAGS, prefs.getPaidByTags())
     }
+
+    @Test
+    fun persistsThemeModePreference() {
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.LIGHT, prefs.getThemeMode())
+        prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.DARK)
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.DARK, prefs.getThemeMode())
+        prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.SYSTEM)
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.SYSTEM, prefs.getThemeMode())
+    }
 }

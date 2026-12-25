@@ -93,4 +93,12 @@ class DateUtilTest {
         val shifted = DateUtil.shiftDateIso("2026-13-45", 1)
         assertEquals("Invalid date should not silently roll over to Feb 2027", "2026-13-45", shifted)
     }
+
+    @Test
+    fun daysElapsedHandlesSameDayPastAndFuture() {
+        val now = 1_766_534_400_000L // fixed UTC epoch
+        assertEquals(0, DateUtil.daysElapsed(now, now))
+        assertEquals(0, DateUtil.daysElapsed(now + 86_400_000L, now))
+        assertEquals(5, DateUtil.daysElapsed(now - 5L * 86_400_000L, now))
+    }
 }

@@ -136,14 +136,35 @@ object UiValidators {
 @Composable
 fun KarkhanaDatePickerDialog(
     initialDateIso: String,
+    disallowFuture: Boolean = false,
     onPicked: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    val initialMs = remember(initialDateIso) {
-        UiValidators.isoToUtcEpochMs(initialDateIso) ?: UiValidators.isoToUtcEpochMs(DateUtil.todayIso())
+    val todayMs = remember { UiValidators.isoToUtcEpochMs(DateUtil.todayIso()) ?: System.currentTimeMillis() }
+    val initialMs = remember(initialDateIso, disallowFuture, todayMs) {
+        val raw = UiValidators.isoToUtcEpochMs(initialDateIso) ?: todayMs
+        if (disallowFuture && raw > todayMs) todayMs else raw
     }
-    val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMs)
+    val selectableDates = remember(disallowFuture, todayMs) {
+        if (!disallowFuture) {
+            object : SelectableDates {}
+        } else {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    UiValidators.utcEpochMsToIso(utcTimeMillis) <= DateUtil.todayIso()
+
+                override fun isSelectableYear(year: Int): Boolean {
+                    val curYear = DateUtil.todayIso().substring(0, 4).toIntOrNull() ?: year
+                    return year <= curYear
+                }
+            }
+        }
+    }
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialMs,
+        selectableDates = selectableDates
+    )
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -152,7 +173,10 @@ fun KarkhanaDatePickerDialog(
                 onClick = {
                     val ms = pickerState.selectedDateMillis
                     if (ms != null) {
-                        onPicked(UiValidators.utcEpochMsToIso(ms))
+                        val picked = UiValidators.utcEpochMsToIso(ms)
+                        if (!disallowFuture || picked <= DateUtil.todayIso()) {
+                            onPicked(picked)
+                        }
                     }
                     onDismiss()
                 }
@@ -243,21 +267,62 @@ fun PhotoPickerRow(
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
+    var photoSuccess by remember { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { ok ->
+        val filePath = pendingCameraPath
         val uri = pendingCameraUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
         pendingCameraUriStr = null
-        if (ok && uri != null) {
+        pendingCameraPath = null
+        val file = filePath?.let { java.io.File(it) }
+        // Some OEM camera apps write the JPEG even when result code differs; check file length first
+        val hasFile = file != null && file.exists() && file.length() > 0L
+        if (hasFile || (ok && uri != null)) {
             busy = true
             photoError = null
+            photoSuccess = false
+            scope.launch {
+                val saved = runCatching {
+                    when {
+                        hasFile -> PhotoStore.importAndCompressFromFile(context, file!!, prefix)
+                        uri != null -> PhotoStore.importAndCompress(context, uri, prefix)
+                        else -> null
+                    }
+                }.getOrNull()
+                file?.delete()
+                if (saved != null) {
+                    onPhotoChanged(saved)
+                    photoSuccess = true
+                } else {
+                    photoError = s.actionFailed
+                }
+                busy = false
+            }
+        } else {
+            file?.delete()
+        }
+    }
+
+    val legacyGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            photoError = null
+            photoSuccess = false
             scope.launch {
                 val saved = runCatching { PhotoStore.importAndCompress(context, uri, prefix) }.getOrNull()
-                if (saved != null) onPhotoChanged(saved)
-                else photoError = s.actionFailed
+                if (saved != null) {
+                    onPhotoChanged(saved)
+                    photoSuccess = true
+                } else {
+                    photoError = s.actionFailed
+                }
                 busy = false
             }
         }
@@ -269,10 +334,15 @@ fun PhotoPickerRow(
         if (uri != null) {
             busy = true
             photoError = null
+            photoSuccess = false
             scope.launch {
                 val saved = runCatching { PhotoStore.importAndCompress(context, uri, prefix) }.getOrNull()
-                if (saved != null) onPhotoChanged(saved)
-                else photoError = s.actionFailed
+                if (saved != null) {
+                    onPhotoChanged(saved)
+                    photoSuccess = true
+                } else {
+                    photoError = s.actionFailed
+                }
                 busy = false
             }
         }
@@ -316,12 +386,15 @@ fun PhotoPickerRow(
                 OutlinedButton(
                     onClick = {
                         photoError = null
+                        photoSuccess = false
                         runCatching {
-                            val (uri, _) = PhotoStore.createCameraCaptureUri(context)
+                            val (uri, file) = PhotoStore.createCameraCaptureUri(context)
                             pendingCameraUriStr = uri.toString()
+                            pendingCameraPath = file.absolutePath
                             cameraLauncher.launch(uri)
                         }.onFailure {
                             pendingCameraUriStr = null
+                            pendingCameraPath = null
                             photoError = s.actionFailed
                         }
                     },
@@ -336,12 +409,14 @@ fun PhotoPickerRow(
                 OutlinedButton(
                     onClick = {
                         photoError = null
+                        photoSuccess = false
                         runCatching {
                             galleryLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         }.onFailure {
-                            photoError = s.actionFailed
+                            runCatching { legacyGalleryLauncher.launch("image/*") }
+                                .onFailure { photoError = s.actionFailed }
                         }
                     },
                     enabled = !busy,
@@ -354,7 +429,7 @@ fun PhotoPickerRow(
                 }
                 if (photoPath != null) {
                     IconButton(
-                        onClick = { onPhotoChanged(null) },
+                        onClick = { photoSuccess = false; onPhotoChanged(null) },
                         enabled = !busy,
                         modifier = Modifier.size(48.dp)
                     ) {
@@ -362,6 +437,9 @@ fun PhotoPickerRow(
                     }
                 }
             }
+        }
+        if (photoSuccess && photoError == null) {
+            Text(s.photoSaved, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Green700)
         }
         photoError?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Red700)
@@ -398,17 +476,32 @@ fun StatusPill(
     }
 }
 
-fun siteStatusStyle(status: String, s: Strings): Triple<String, Color, Color> = when (status) {
-    SiteStatus.ACTIVE -> Triple(s.statusActive, KarkhanaColors.Green700, KarkhanaColors.Green100)
-    SiteStatus.ON_HOLD -> Triple(s.statusOnHold, KarkhanaColors.Amber700, KarkhanaColors.Amber100)
-    else -> Triple(s.statusCompleted, KarkhanaColors.Gray700, KarkhanaColors.Gray100)
+fun siteStatusLabel(status: String, s: Strings): String = when (status) {
+    SiteStatus.ACTIVE -> s.statusActive
+    SiteStatus.ON_HOLD -> s.statusOnHold
+    else -> s.statusCompleted
 }
 
+fun machineStateLabel(state: String, s: Strings): String = when (state) {
+    MachineState.WORKING -> s.machineWorking
+    MachineState.NEEDS_MAINTENANCE -> s.machineNeedsMaint
+    MachineState.UNDER_REPAIR -> s.machineUnderRepair
+    else -> s.machineOutOfOrder
+}
+
+@Composable
+fun siteStatusStyle(status: String, s: Strings): Triple<String, Color, Color> = when (status) {
+    SiteStatus.ACTIVE -> Triple(siteStatusLabel(status, s), KarkhanaColors.Green700, KarkhanaColors.Green100)
+    SiteStatus.ON_HOLD -> Triple(siteStatusLabel(status, s), KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+    else -> Triple(siteStatusLabel(status, s), KarkhanaColors.Gray700, KarkhanaColors.Gray100)
+}
+
+@Composable
 fun machineStateStyle(state: String, s: Strings): Triple<String, Color, Color> = when (state) {
-    MachineState.WORKING -> Triple(s.machineWorking, KarkhanaColors.Green700, KarkhanaColors.Green100)
-    MachineState.NEEDS_MAINTENANCE -> Triple(s.machineNeedsMaint, KarkhanaColors.Amber700, KarkhanaColors.Amber100)
-    MachineState.UNDER_REPAIR -> Triple(s.machineUnderRepair, KarkhanaColors.Blue700, KarkhanaColors.Blue100)
-    else -> Triple(s.machineOutOfOrder, KarkhanaColors.Red700, KarkhanaColors.Red100)
+    MachineState.WORKING -> Triple(machineStateLabel(state, s), KarkhanaColors.Green700, KarkhanaColors.Green100)
+    MachineState.NEEDS_MAINTENANCE -> Triple(machineStateLabel(state, s), KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+    MachineState.UNDER_REPAIR -> Triple(machineStateLabel(state, s), KarkhanaColors.Blue700, KarkhanaColors.Blue100)
+    else -> Triple(machineStateLabel(state, s), KarkhanaColors.Red700, KarkhanaColors.Red100)
 }
 
 fun paymentCategoryLabel(cat: String, s: Strings): String = when (cat) {
@@ -522,16 +615,16 @@ fun ChipSelectRow(
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = KarkhanaColors.Slate900,
-                    selectedLabelColor = Color.White,
-                    containerColor = Color.White,
+                    selectedContainerColor = KarkhanaColors.SelectedChipBg,
+                    selectedLabelColor = KarkhanaColors.SelectedChipText,
+                    containerColor = KarkhanaColors.CardWhite,
                     labelColor = KarkhanaColors.Slate900
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = isSel,
                     borderColor = KarkhanaColors.Slate300,
-                    selectedBorderColor = KarkhanaColors.Slate900
+                    selectedBorderColor = KarkhanaColors.SelectedChipBg
                 ),
                 modifier = Modifier.heightIn(min = 48.dp)
             )
@@ -571,7 +664,7 @@ fun KarkhanaTopBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val s = LocalStrings.current
-    Surface(color = KarkhanaColors.Slate900) {
+    Surface(color = KarkhanaColors.TopBarBg) {
         Column {
             Row(
                 modifier = Modifier

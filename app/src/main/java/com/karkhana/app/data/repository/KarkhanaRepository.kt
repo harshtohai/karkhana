@@ -74,6 +74,7 @@ class KarkhanaRepository(
     val consumablesFlow = db.consumableDao().observeAll()
     val consumableLogsFlow = db.consumableLogDao().observeAll()
     val paymentsFlow = db.paymentDao().observeAll()
+    val sitePhotosFlow = db.sitePhotoDao().observeAll()
 
     // --- Sites ---
     suspend fun saveSite(site: SiteEntity): Long {
@@ -100,6 +101,7 @@ class KarkhanaRepository(
     suspend fun deleteSite(site: SiteEntity): Boolean {
         if (site.isGodown) return false
         val godown = ensureGodown()
+        var removedGalleryPaths: List<String> = emptyList()
         val deleted = db.withTransaction {
             val attCount = db.attendanceDao().countForSite(site.id)
             val payCount = db.paymentDao().countForSite(site.id)
@@ -107,6 +109,7 @@ class KarkhanaRepository(
             if (attCount > 0 || payCount > 0 || consCount > 0) {
                 return@withTransaction false
             }
+            removedGalleryPaths = db.sitePhotoDao().getForSite(site.id).map { it.photoPath }
             val machinesAtSite = db.machineDao().getForSite(site.id)
             val now = System.currentTimeMillis()
             for (m in machinesAtSite) {
@@ -127,6 +130,7 @@ class KarkhanaRepository(
         }
         if (deleted) {
             PhotoStore.deletePhoto(context, site.photoPath)
+            removedGalleryPaths.forEach { PhotoStore.deletePhoto(context, it) }
         }
         return deleted
     }
@@ -218,16 +222,26 @@ class KarkhanaRepository(
         }
     }
 
+    suspend fun assignWorkerToSite(worker: WorkerEntity, siteId: Long) {
+        require(db.siteDao().getById(siteId) != null) { "Target site not found" }
+        db.workerDao().update(worker.copy(currentSiteId = siteId))
+    }
+
     suspend fun deleteWorker(worker: WorkerEntity) {
         db.workerDao().delete(worker)
         PhotoStore.deletePhoto(context, worker.photoPath)
     }
 
-    // --- Attendance (NO overtime: PRESENT / HALF_DAY / ABSENT) ---
+    // --- Attendance (NO overtime: PRESENT / HALF_DAY / ABSENT; future dates strictly blocked) ---
     private suspend fun resolveRateForDate(workerId: Long, date: String): Long =
         db.wageRateDao().getEffectiveRateOn(workerId, date)?.dailyRatePaise
             ?: db.wageRateDao().getEarliestRate(workerId)?.dailyRatePaise
             ?: 0L
+
+    private fun requireNotFutureDate(date: String) {
+        require(DateUtil.isValidIsoDate(date)) { "Invalid date" }
+        require(date <= DateUtil.todayIso()) { "Future attendance is not allowed" }
+    }
 
     suspend fun setAttendance(
         workerId: Long,
@@ -235,6 +249,7 @@ class KarkhanaRepository(
         date: String,
         status: String
     ): AttendanceEntity? = db.withTransaction {
+        requireNotFutureDate(date)
         val previous = db.attendanceDao().getForWorkerDate(workerId, date)
         val rate = resolveRateForDate(workerId, date)
         db.attendanceDao().upsert(
@@ -260,6 +275,7 @@ class KarkhanaRepository(
     }
 
     suspend fun markAllPresent(workers: List<WorkerEntity>, siteId: Long, date: String) {
+        requireNotFutureDate(date)
         db.withTransaction {
             for (w in workers) {
                 val existing = db.attendanceDao().getForWorkerDate(w.id, date)
@@ -543,6 +559,23 @@ class KarkhanaRepository(
     suspend fun deletePayment(payment: PaymentEntity) {
         db.paymentDao().delete(payment)
         PhotoStore.deletePhoto(context, payment.receiptPhotoPath)
+    }
+
+    // --- Site Work Photo Gallery ---
+    suspend fun addSitePhoto(siteId: Long, photoPath: String, caption: String): Long {
+        if (photoPath.isBlank()) return 0L
+        return db.sitePhotoDao().insert(
+            SitePhotoEntity(
+                siteId = siteId,
+                photoPath = photoPath,
+                caption = caption.trim()
+            )
+        )
+    }
+
+    suspend fun deleteSitePhoto(photo: SitePhotoEntity) {
+        db.sitePhotoDao().delete(photo)
+        PhotoStore.deletePhoto(context, photo.photoPath)
     }
 
     // --- Pure calculation helpers ---

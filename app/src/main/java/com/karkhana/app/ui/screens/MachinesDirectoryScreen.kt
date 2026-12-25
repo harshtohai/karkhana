@@ -50,7 +50,7 @@ fun MachinesDirectoryScreen(
             ExtendedFloatingActionButton(
                 onClick = onAddMachine,
                 containerColor = KarkhanaColors.Amber600,
-                contentColor = KarkhanaColors.Slate900,
+                contentColor = KarkhanaColors.OnAmber,
                 icon = { Icon(AppIcons.Add, null) },
                 text = { Text(s.addMachine, fontWeight = FontWeight.Bold) }
             )
@@ -79,7 +79,7 @@ fun MachinesDirectoryScreen(
             ChipSelectRow(
                 items = listOf("__ALL__") + MachineState.ALL,
                 selected = selectedState,
-                labelMapper = { if (it == "__ALL__") s.allFilter else machineStateStyle(it, s).first },
+                labelMapper = { if (it == "__ALL__") s.allFilter else machineStateLabel(it, s) },
                 onSelect = { selectedState = it }
             )
             LazyColumn(
