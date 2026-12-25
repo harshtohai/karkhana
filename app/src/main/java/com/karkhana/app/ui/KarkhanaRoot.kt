@@ -54,7 +54,26 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
     var moveMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
-    NavHost(navController = navController, startDestination = Routes.HOME) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.HOME,
+        enterTransition = {
+            androidx.compose.animation.fadeIn(com.karkhana.app.ui.theme.Motion.pageTween()) +
+                androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 12 }
+        },
+        exitTransition = {
+            androidx.compose.animation.fadeOut(com.karkhana.app.ui.theme.Motion.quickTween()) +
+                androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
+        },
+        popEnterTransition = {
+            androidx.compose.animation.fadeIn(com.karkhana.app.ui.theme.Motion.pageTween()) +
+                androidx.compose.animation.slideInHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { -it / 16 }
+        },
+        popExitTransition = {
+            androidx.compose.animation.fadeOut(com.karkhana.app.ui.theme.Motion.quickTween()) +
+                androidx.compose.animation.slideOutHorizontally(com.karkhana.app.ui.theme.Motion.pageTween()) { it / 12 }
+        }
+    ) {
         composable(Routes.HOME) {
             HomeScreen(
                 state = state,

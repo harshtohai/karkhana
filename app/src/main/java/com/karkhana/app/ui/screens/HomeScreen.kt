@@ -1,5 +1,13 @@
 package com.karkhana.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,7 +44,10 @@ import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.AppLang
 import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.AnimatedMoneyText
 import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.ui.theme.Motion
+import com.karkhana.app.ui.theme.bentoPress
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 
@@ -123,11 +135,19 @@ fun HomeScreen(
         realSites.associate { it.id to vm.siteFinancials(it.id, state) }
     }
 
+    val animSurfaceBg by animateColorAsState(KarkhanaColors.SurfaceBg, Motion.quickTween(), label = "homeSurfaceBg")
+    val animCardBg by animateColorAsState(KarkhanaColors.CardWhite, Motion.quickTween(), label = "homeCardBg")
+    val themeIconRot by animateFloatAsState(
+        targetValue = if (isDark) 180f else 0f,
+        animationSpec = Motion.SettleSpring,
+        label = "themeIconRot"
+    )
+
     Scaffold(
-        containerColor = KarkhanaColors.SurfaceBg,
+        containerColor = animSurfaceBg,
         topBar = {
-            // Dual-weight inline header matching Reference 2: "Today, 25 Dec" / "Karkhana, 25 Dec"
-            Surface(color = KarkhanaColors.SurfaceBg) {
+            // Dual-weight inline header: "Karkhana, 25 Dec"
+            Surface(color = animSurfaceBg) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -136,20 +156,19 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Brand mark circle
+                    // V2 Brush Devanagari "का" brand mark
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(CircleShape)
-                            .background(KarkhanaColors.HeroBg)
-                            .border(1.5.dp, KarkhanaColors.Lime, CircleShape),
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Color(0xFF111111)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = if (state.lang == AppLang.EN) "K" else "का",
-                            color = KarkhanaColors.Lime,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
+                        Icon(
+                            imageVector = AppIcons.KarkhanaMark,
+                            contentDescription = s.appName,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                     Spacer(Modifier.width(10.dp))
@@ -177,7 +196,9 @@ fun HomeScreen(
                             if (isDark) AppIcons.Sun else AppIcons.Moon,
                             contentDescription = s.toggleThemeDesc,
                             tint = KarkhanaColors.Slate900,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier
+                                .size(17.dp)
+                                .graphicsLayer { rotationZ = themeIconRot }
                         )
                     }
                     Box(
@@ -187,11 +208,11 @@ fun HomeScreen(
                                 role = Role.Button
                                 contentDescription = s.toggleLangDesc
                             }
-                            .clickable { vm.toggleLang() },
+                            .bentoPress(0.92f) { vm.toggleLang() },
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
-                            color = KarkhanaColors.CardWhite,
+                            color = animCardBg,
                             shape = CircleShape,
                             border = BorderStroke(1.dp, KarkhanaColors.Slate200)
                         ) {
@@ -214,9 +235,9 @@ fun HomeScreen(
             }
         },
         bottomBar = {
-            // Sleek 3-tab bottom dock matching Reference 2: Home | Add | Overall
+            // Sleek 3-tab bottom dock: Sites | Add | Overall
             Surface(
-                color = KarkhanaColors.CardWhite,
+                color = animCardBg,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -244,7 +265,7 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         )
                         BottomDockItem(
-                            icon = AppIcons.Rupee,
+                            icon = AppIcons.PieChart,
                             label = s.overallTab,
                             selected = homeTab == 1,
                             onClick = { homeTab = 1 },
@@ -255,7 +276,12 @@ fun HomeScreen(
             }
         }
     ) { padding ->
-        if (homeTab == 1) {
+        Crossfade(
+            targetState = homeTab,
+            animationSpec = Motion.quickTween(),
+            label = "homeTabCrossfade"
+        ) { activeTab ->
+        if (activeTab == 1) {
             // ==================== OVERALL TAB (Combined Totals + Per-Site Breakdown) ====================
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
@@ -266,7 +292,7 @@ fun HomeScreen(
                     KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder, contentPadding = 18.dp) {
                         Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText)
                         Spacer(Modifier.height(4.dp))
-                        TabularMoneyText(
+                        AnimatedMoneyText(
                             text = MoneyUtil.formatPaise(allFin.profitLossPaise, true),
                             color = if (allFin.profitLossPaise >= 0) KarkhanaColors.Lime else KarkhanaColors.Vermilion,
                             fontSizeSp = 32,
@@ -365,13 +391,17 @@ fun HomeScreen(
                             )
                         },
                         leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp)) },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
+                        trailingIcon = {
+                            AnimatedVisibility(
+                                visible = query.isNotEmpty(),
+                                enter = fadeIn(Motion.quickTween()) + scaleIn(Motion.SnapSpring),
+                                exit = fadeOut(Motion.quickTween()) + scaleOut(Motion.quickTween())
+                            ) {
                                 IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
                                     Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
                                 }
                             }
-                        } else null,
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -640,6 +670,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

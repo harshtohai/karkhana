@@ -2,6 +2,14 @@ package com.karkhana.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -33,6 +44,8 @@ import com.karkhana.app.ui.components.*
 import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.AnimatedMoneyText
+import com.karkhana.app.ui.theme.Motion
 import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
@@ -212,7 +225,7 @@ fun WorkerProfileScreen(
                         color = KarkhanaColors.HeroSubText
                     )
                     Spacer(Modifier.height(2.dp))
-                    TabularMoneyText(
+                    AnimatedMoneyText(
                         MoneyUtil.formatPaise(allTimeLedger.balanceDuePaise),
                         color = Color(0xFFFEF3C7),
                         fontSizeSp = 26
@@ -369,75 +382,100 @@ fun WorkerProfileScreen(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    val cells = remember(selectedMonth) { DateUtil.buildMonthCalendarCells(selectedMonth) }
                     val limeColor = KarkhanaColors.Lime
                     val onLimeColor = KarkhanaColors.OnLime
                     val vermilionColor = KarkhanaColors.Vermilion
                     val cellBg = KarkhanaColors.HeroCellBg
                     val todayIso = DateUtil.todayIso()
-                    cells.chunked(7).forEach { week ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            week.forEach { day ->
-                                if (day == null) {
-                                    Spacer(Modifier.weight(1f).height(44.dp))
-                                } else {
-                                    val iso = DateUtil.dayIso(selectedMonth, day)
-                                    val isFutureDay = iso > todayIso
-                                    val isToday = iso == todayIso
-                                    val entry = monthByDate[iso]
-                                    val bg = when {
-                                        isFutureDay -> Color(0xFF1F1F1F)
-                                        entry?.status == AttendanceStatus.PRESENT -> limeColor
-                                        entry?.status == AttendanceStatus.HALF_DAY -> Color.Transparent
-                                        entry?.status == AttendanceStatus.ABSENT -> vermilionColor
-                                        else -> cellBg
-                                    }
-                                    val numColor = when {
-                                        isFutureDay -> Color(0xFF525252)
-                                        entry?.status == AttendanceStatus.PRESENT -> onLimeColor
-                                        entry?.status == AttendanceStatus.HALF_DAY -> limeColor
-                                        entry?.status == AttendanceStatus.ABSENT -> Color.White
-                                        else -> KarkhanaColors.HeroText
-                                    }
-                                    val borderColor = when {
-                                        entry?.status == AttendanceStatus.HALF_DAY -> limeColor
-                                        isToday -> Color.White
-                                        else -> Color.Transparent
-                                    }
-                                    val borderWidth = if (entry?.status == AttendanceStatus.HALF_DAY || isToday) 1.6.dp else 0.dp
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clickable {
-                                                if (isFutureDay) {
-                                                    scope.launch {
-                                                        snackbar.currentSnackbarData?.dismiss()
-                                                        snackbar.showSnackbar(s.futureAttendanceBlocked)
-                                                    }
-                                                } else {
-                                                    attendancePickDate = iso
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(bg)
-                                                .border(borderWidth, borderColor, RoundedCornerShape(999.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "$day",
-                                                fontSize = 13.sp,
-                                                fontWeight = if (entry != null || isToday) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = numColor
+                    val haptic = LocalHapticFeedback.current
+                    AnimatedContent(
+                        targetState = selectedMonth,
+                        transitionSpec = {
+                            val forward = targetState > initialState
+                            (slideInHorizontally(Motion.pageTween()) { w -> if (forward) w / 4 else -w / 4 } +
+                                fadeIn(Motion.quickTween())) togetherWith
+                                (slideOutHorizontally(Motion.pageTween()) { w -> if (forward) -w / 4 else w / 4 } +
+                                    fadeOut(Motion.quickTween()))
+                        },
+                        label = "calendarMonthSlide"
+                    ) { month ->
+                        val cells = remember(month) { DateUtil.buildMonthCalendarCells(month) }
+                        Column {
+                            cells.chunked(7).forEach { week ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    week.forEach { day ->
+                                        if (day == null) {
+                                            Spacer(Modifier.weight(1f).height(44.dp))
+                                        } else {
+                                            val iso = DateUtil.dayIso(month, day)
+                                            val isFutureDay = iso > todayIso
+                                            val isToday = iso == todayIso
+                                            val entry = monthByDate[iso]
+                                            val targetBg = when {
+                                                isFutureDay -> Color(0xFF1F1F1F)
+                                                entry?.status == AttendanceStatus.PRESENT -> limeColor
+                                                entry?.status == AttendanceStatus.HALF_DAY -> Color.Transparent
+                                                entry?.status == AttendanceStatus.ABSENT -> vermilionColor
+                                                else -> cellBg
+                                            }
+                                            val bg by animateColorAsState(targetBg, Motion.quickTween(), label = "calBg")
+                                            val numColor by animateColorAsState(
+                                                when {
+                                                    isFutureDay -> Color(0xFF525252)
+                                                    entry?.status == AttendanceStatus.PRESENT -> onLimeColor
+                                                    entry?.status == AttendanceStatus.HALF_DAY -> limeColor
+                                                    entry?.status == AttendanceStatus.ABSENT -> Color.White
+                                                    else -> KarkhanaColors.HeroText
+                                                },
+                                                Motion.quickTween(),
+                                                label = "calNum"
                                             )
+                                            val borderColor by animateColorAsState(
+                                                when {
+                                                    entry?.status == AttendanceStatus.HALF_DAY -> limeColor
+                                                    isToday -> Color.White
+                                                    else -> Color.Transparent
+                                                },
+                                                Motion.quickTween(),
+                                                label = "calBorder"
+                                            )
+                                            val borderWidth = if (entry?.status == AttendanceStatus.HALF_DAY || isToday) 1.6.dp else 0.dp
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(44.dp)
+                                                    .clickable {
+                                                        if (isFutureDay) {
+                                                            scope.launch {
+                                                                snackbar.currentSnackbarData?.dismiss()
+                                                                snackbar.showSnackbar(s.futureAttendanceBlocked)
+                                                            }
+                                                        } else {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            attendancePickDate = iso
+                                                        }
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(38.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(bg)
+                                                        .border(borderWidth, borderColor, RoundedCornerShape(999.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "$day",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (entry != null || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = numColor
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }

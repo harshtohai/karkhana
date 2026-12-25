@@ -189,15 +189,8 @@ object AppIcons {
     val Settings: ImageVector by lazy {
         icon("Settings") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-                moveTo(12f, 15f); arcTo(3f, 3f, 0f, true, true, 11.99f, 15f)
-                moveTo(12f, 3f); lineTo(12f, 5.5f)
-                moveTo(12f, 18.5f); lineTo(12f, 21f)
-                moveTo(3f, 12f); lineTo(5.5f, 12f)
-                moveTo(18.5f, 12f); lineTo(21f, 12f)
-                moveTo(5.6f, 5.6f); lineTo(7.4f, 7.4f)
-                moveTo(16.6f, 16.6f); lineTo(18.4f, 18.4f)
-                moveTo(18.4f, 5.6f); lineTo(16.6f, 7.4f)
-                moveTo(7.4f, 16.6f); lineTo(5.6f, 18.4f)
+                moveTo(12f, 15.2f); arcTo(3.2f, 3.2f, 0f, true, true, 11.99f, 15.2f)
+                moveTo(12f, 3f); lineTo(19.6f, 7.4f); lineTo(19.6f, 16.6f); lineTo(12f, 21f); lineTo(4.4f, 16.6f); lineTo(4.4f, 7.4f); close()
             }
         }
     }
@@ -342,5 +335,86 @@ object AppIcons {
                 close()
             }
         }
+    }
+
+    /** Clean donut/pie icon for the Overall profit & totals tab */
+    val PieChart: ImageVector by lazy {
+        icon("PieChart") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(21.2f, 15.9f)
+                arcTo(10f, 10f, 0f, true, true, 8f, 2.8f)
+                moveTo(22f, 12f)
+                arcTo(10f, 10f, 0f, false, false, 12f, 2f)
+                lineTo(12f, 12f)
+                close()
+            }
+        }
+    }
+
+    /** Multi-color Brush Devanagari "का" brand mark matching the V2 adaptive launcher icon */
+    val KarkhanaMark: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "KarkhanaMark",
+            defaultWidth = 38.dp,
+            defaultHeight = 38.dp,
+            viewportWidth = 100f,
+            viewportHeight = 100f
+        ).apply {
+            // Signal Vermilion seal dot
+            path(fill = SolidColor(Color(0xFFFF4520))) {
+                moveTo(80f, 17.5f)
+                arcTo(6.5f, 6.5f, 0f, true, false, 80.01f, 17.5f)
+                close()
+            }
+            // Bold off-white shirorekha top bar
+            path(
+                stroke = SolidColor(Color(0xFFF4F4F0)),
+                strokeLineWidth = 8.5f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(16f, 26f)
+                lineTo(68f, 26f)
+            }
+            // Volt Lime vertical stem
+            path(
+                stroke = SolidColor(Color(0xFFC6F432)),
+                strokeLineWidth = 9f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(44f, 26f)
+                lineTo(44f, 78f)
+            }
+            // Volt Lime left loop
+            path(
+                stroke = SolidColor(Color(0xFFC6F432)),
+                strokeLineWidth = 8.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(44f, 46f)
+                curveTo(30f, 34f, 15f, 44f, 18f, 58f)
+                curveTo(21f, 71f, 37f, 68f, 44f, 56f)
+            }
+            // Volt Lime right hooked leg
+            path(
+                stroke = SolidColor(Color(0xFFC6F432)),
+                strokeLineWidth = 8.5f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(44f, 48f)
+                curveTo(58f, 38f, 68f, 48f, 64f, 63f)
+                curveTo(62f, 69f, 57f, 72f, 53f, 70f)
+            }
+            // Off-white aa matra stroke
+            path(
+                stroke = SolidColor(Color(0xFFF4F4F0)),
+                strokeLineWidth = 8.5f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(77f, 38f)
+                lineTo(77f, 78f)
+            }
+        }.build()
     }
 }

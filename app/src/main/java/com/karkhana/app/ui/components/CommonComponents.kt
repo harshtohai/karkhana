@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +43,8 @@ import com.karkhana.app.data.db.SiteStatus
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.strings.Strings
 import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.ui.theme.Motion
+import com.karkhana.app.ui.theme.bentoPress
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.PhotoStore
 import kotlinx.coroutines.launch
@@ -532,12 +538,14 @@ fun KarkhanaCard(
     borderColor: Color = KarkhanaColors.Slate200,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardMod = if (onClick != null) modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick) else modifier
+    val animBg by animateColorAsState(bgColor, Motion.quickTween(), label = "cardBg")
+    val animBorder by animateColorAsState(borderColor, Motion.quickTween(), label = "cardBorder")
+    val cardMod = if (onClick != null) modifier.clip(RoundedCornerShape(24.dp)).bentoPress(0.975f, onClick) else modifier
     Surface(
         modifier = cardMod.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+        color = animBg,
+        border = BorderStroke(1.dp, animBorder),
         shadowElevation = 0.dp
     ) {
         Column(
@@ -547,7 +555,7 @@ fun KarkhanaCard(
     }
 }
 
-/** Signature full-pill segmented switcher matching DESIGN.md */
+/** Signature full-pill segmented switcher with smooth sliding active capsule (V2 Motion) */
 @Composable
 fun BentoSegmentedTabs(
     tabs: List<String>,
@@ -555,34 +563,62 @@ fun BentoSegmentedTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val count = tabs.size.coerceAtLeast(1)
+    val safeIndex = selectedIndex.coerceIn(0, count - 1)
+    val trackBg by animateColorAsState(KarkhanaColors.SubtleBg, Motion.quickTween(), label = "segTrack")
+    val trackBorder by animateColorAsState(KarkhanaColors.Slate200, Motion.quickTween(), label = "segBorder")
+    val pillBg by animateColorAsState(KarkhanaColors.CardWhite, Motion.quickTween(), label = "segPill")
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(999.dp),
-        color = KarkhanaColors.SubtleBg,
-        border = BorderStroke(1.dp, KarkhanaColors.Slate200)
+        color = trackBg,
+        border = BorderStroke(1.dp, trackBorder)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .height(42.dp)
         ) {
-            tabs.forEachIndexed { idx, label ->
-                val isSelected = idx == selectedIndex
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { onSelect(idx) },
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (isSelected) KarkhanaColors.CardWhite else Color.Transparent,
-                    border = if (isSelected) BorderStroke(1.dp, KarkhanaColors.Slate200) else null
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+            val segWidth = maxWidth / count
+            val indicatorOffset by animateDpAsState(
+                targetValue = segWidth * safeIndex,
+                animationSpec = Motion.snapDp(),
+                label = "segIndicatorOffset"
+            )
+            // Sliding active pill
+            Surface(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segWidth)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(999.dp),
+                color = pillBg,
+                border = BorderStroke(1.dp, trackBorder)
+            ) {}
+            Row(modifier = Modifier.fillMaxSize()) {
+                tabs.forEachIndexed { idx, label ->
+                    val isSelected = idx == safeIndex
+                    val textColor by animateColorAsState(
+                        if (isSelected) KarkhanaColors.Slate900 else KarkhanaColors.Slate600,
+                        Motion.quickTween(),
+                        label = "segText$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onSelect(idx) }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) KarkhanaColors.Slate900 else KarkhanaColors.Slate600,
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -616,7 +652,7 @@ fun BentoArrowCircle(
     }
 }
 
-/** Signature rounded vertical capsule meter (adapted from the 57% battery block tile) */
+/** Signature rounded vertical capsule meter with animated color & height-scale transitions */
 @Composable
 fun SegmentedBlockMeter(
     ratio: Float,
@@ -625,7 +661,7 @@ fun SegmentedBlockMeter(
 ) {
     val clamped = ratio.coerceIn(0f, 1f)
     val filledCount = if (clamped <= 0f) 0 else kotlin.math.ceil(clamped * segments).toInt().coerceIn(1, segments)
-    val activeColor = when {
+    val targetActiveColor = when {
         clamped < 0.25f -> KarkhanaColors.Vermilion
         clamped < 0.55f -> KarkhanaColors.Amber700
         else -> KarkhanaColors.Mint
@@ -636,18 +672,30 @@ fun SegmentedBlockMeter(
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (i in 0 until segments) {
+            val active = i < filledCount
+            val blockColor by animateColorAsState(
+                targetValue = if (active) targetActiveColor else KarkhanaColors.Gray100,
+                animationSpec = Motion.quickTween(),
+                label = "meterColor$i"
+            )
+            val scaleY by animateFloatAsState(
+                targetValue = if (active) 1f else 0.78f,
+                animationSpec = Motion.SettleSpring,
+                label = "meterScale$i"
+            )
             Box(
                 modifier = Modifier
                     .width(9.dp)
                     .height(22.dp)
+                    .graphicsLayer { this.scaleY = scaleY }
                     .clip(RoundedCornerShape(4.dp))
-                    .background(if (i < filledCount) activeColor else KarkhanaColors.Gray100)
+                    .background(blockColor)
             )
         }
     }
 }
 
-/** Compact rounded stat sub-tile matching reference 3-column card metric strip */
+/** Compact rounded stat sub-tile with tactile press-scale spring */
 @Composable
 fun StatSubTile(
     value: String,
@@ -656,10 +704,11 @@ fun StatSubTile(
     valueColor: Color = KarkhanaColors.Slate900,
     onClick: (() -> Unit)? = null
 ) {
+    val bg by animateColorAsState(KarkhanaColors.SubtleBg, Motion.quickTween(), label = "tileBg")
     val tileMod = modifier
         .clip(RoundedCornerShape(12.dp))
-        .background(KarkhanaColors.SubtleBg)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .background(bg)
+        .let { if (onClick != null) it.bentoPress(0.95f, onClick) else it }
         .padding(horizontal = 6.dp, vertical = 8.dp)
     Column(
         modifier = tileMod,

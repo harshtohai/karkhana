@@ -1,44 +1,45 @@
 # Karkhana (कारखाना)
 
-> Simple, tiny (**~1.54 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
+> Simple, tiny (**~1.56 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
 
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9335)-141414?style=flat-square)](https://developer.android.com)
-[![APK Size](https://img.shields.io/badge/Release%20APK-1.54%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
+[![APK Size](https://img.shields.io/badge/Release%20APK-1.56%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
 [![Offline](https://img.shields.io/badge/Data-100%25%20Offline%20Room%20SQLite-19C35A?style=flat-square)](docs/architecture.md)
 [![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-2589FF?style=flat-square)](#features)
 
 ## Download
 
-- **Direct APK Download (`v1.2.2`, ~1.54 MB):** [karkhana-v1.2.2.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.2/karkhana-v1.2.2.apk)
+- **Direct APK Download (`v2.0.0`, ~1.56 MB):** [karkhana-v2.0.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.0.0/karkhana-v2.0.0.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `09d2837790d4f0e387b24a39fcf74027eed88c3e5cfcc9de786aca3f3a67f0f2`
-- **Signing note:** `v1.2.2` is signed with a debug key for direct sideload testing.
+- **Signing note:** `v2.0.0` is signed with a debug key for direct sideload testing.
 
 ---
 
 ## Features
 
+- **Brush Devanagari “का” Identity, Icons & V2 Motion (`Motion.kt`)**
+  - Custom **Brush Devanagari “का”** adaptive launcher icon (`#111111` Carbon Obsidian, `#C6F432` Volt Lime, `#F4F4F0` Off-White, `#FF4520` Signal Vermilion seal dot) with **Android 13+ monochrome themed icon** support and matching in-app header brand mark.
+  - Zero-bloat **Compose-native animations**: tactile press-scale springs (`bentoPress`), sliding capsule indicator on `BentoSegmentedTabs`, animated 5-block consumable meters, rolling `₹` profit counters (`AnimatedMoneyText`), `NavHost` fade/slide transitions, `180°` rotating Sun/Moon theme toggle, directional month slide on the `Daily Activity` calendar, and haptic-tick attendance bounces.
 - **Minimalist Dual-Polarity Bento UI (`DESIGN.md`)**
-  - Matte Paper light mode (`#F1F1F1` / `#FFFFFF`) and Carbon Obsidian dark mode (`#0E0E0E` / `#1B1B1B`) with **Volt Lime** (`#C6F432`), **Signal Vermilion** (`#FF4520`), **Fresh Mint** (`#19C35A`), and **Utility Sky** (`#2589FF`) signal accents.
-  - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), live rounded search bar, full-pill segmented tabs, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`**).
+  - Matte Paper light mode (`#F1F1F1` / `#FFFFFF`) and Carbon Obsidian dark mode (`#0E0E0E` / `#1B1B1B`) with **Volt Lime**, **Signal Vermilion**, **Fresh Mint**, and **Utility Sky** signal accents.
+  - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), **universal search bar** across **Sites (incl. Godown), Workers, Machines, and Photos**, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`** with dedicated `PieChart` icon).
 - **Site Activity Cards & Elapsed Time**
-  - Each site card shows 3 rounded stat sub-tiles (`Workers`, `Machines`, `Profit / Loss`) and 1-tap **`Workers` / `Money` / `Photos`** footer buttons.
+  - Clicking a site card or name (`↗`) opens its status, elapsed days, photos badge, and workers; each stat tile (`Workers`, `Machines`, `Profit / Loss`) jumps straight to its tab.
   - Profit/Loss stays **site-based** by default; combined totals live under the **`Overall`** tab.
-  - Visiting any site shows its **status**, **days running since start**, and a quick jump to its **Work Photos**.
   - Permanent built-in **`Godown / Store` (`गोदाम / स्टोर`)** location for storing idle machines, plus history protection against accidental deletes.
 - **Work Photo Gallery (Per Site)**
   - Save progress photos with optional captions in a 3-column grid inside each site's **Info** tab (Room schema v2 with automatic migration from v1 and full `.zip` backup/restore support).
   - Tap any photo for full-screen preview and delete.
 - **Workers, Circular Calendar, Existing-Worker Picker & Wage History**
   - Inside any site, **Add Worker** lets you pick from **existing workers** (unassigned first) or create a new worker.
-  - Full cross-connectivity: creating/editing a worker reflects immediately across Sites, Directories, Payments, and Home, with tappable **Site** links on Worker & Machine profiles, tappable **Worker** badges on Site payments, and `"Marked at <Site>"` warnings.
+  - Full cross-connectivity: creating/editing a worker reflects immediately across Sites, Directories, Payments, and Home, with tappable **Site** links on Worker/Machine profiles and directories, tappable **Worker** badges on Site payments, and `"Marked at <Site>"` warnings.
   - Inverted matte carbon **`Daily Activity` circular calendar** on Worker Profile (Volt Lime `Present`, Lime ring `Half Day`, Vermilion `Absent`, locked future dates).
-  - Simple 1-tap attendance (**no overtime**, **future dates locked**, bulk `All Present`, `Undo`) and effective-dated **wage rate history**.
-- **Machines & Consumables Block Meters**
+  - Simple 1-tap attendance (**no overtime**, **future dates locked**, bulk **`All Present`** upgrading same-site `Half Day`/`Absent` while protecting other sites, exact snapshot **`Undo`**) and effective-dated **wage rate history**.
+- **Machines & Consumables Block Meters + Slider**
   - Exact 4 condition states (`Working`, `Needs Service`, `In Repair`, `Broken`) tracked separately from location with immutable transfer history.
-  - Consumables (`Came In / Used / Left`) feature a **5-block vertical capsule meter** with optional auto-linked site expense.
+  - Consumables (`Came In / Used / Left`) feature an animated **5-block vertical capsule meter**, **default count `1`**, `−` / `+` steppers, smooth **slider**, and live `Left:` readout with optional auto-linked site expense.
 - **Simple Site Hisab & Smart Payment Sheet**
   - Clear cost breakdown: **`1. Spent on Workers (Karigar)`** (`Paid` / `Still to give`), **`2. Material, Machines & Other`**, **`= Total Site Cost`**, **`Payment Received`**, and **`Profit / Loss`**.
   - When paying a worker, shows **only** **`Give Advance`** and **`Pay Salary`** with full payment labels (`Mode`, `Person / Shop Name`, `Phone / UPI ID / Last 4`, `Who Paid`, `Note / Bill No.`, receipt photo).

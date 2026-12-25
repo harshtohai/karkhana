@@ -2,6 +2,12 @@ package com.karkhana.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -30,7 +39,10 @@ import com.karkhana.app.ui.components.*
 import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.LocalStrings
+import com.karkhana.app.ui.theme.AnimatedMoneyText
 import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.ui.theme.Motion
+import com.karkhana.app.ui.theme.bentoPress
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 import com.karkhana.app.util.ReportExporter
@@ -192,7 +204,14 @@ fun SiteDetailScreen(
             else -> "info"
         }
 
-        when (contentTabKey) {
+        AnimatedContent(
+            targetState = contentTabKey,
+            transitionSpec = {
+                fadeIn(Motion.quickTween()) togetherWith fadeOut(Motion.quickTween())
+            },
+            label = "siteTabContent"
+        ) { tabKey ->
+        when (tabKey) {
             // ==================== TAB 1: WORKERS & 1-TAP ATTENDANCE ====================
             "workers" -> {
                 val attByWorker = remember(state.attendance, attDate) {
@@ -888,6 +907,7 @@ fun SiteDetailScreen(
                 }
             }
         }
+        }
     }
 
     if (showAttDatePicker) {
@@ -1172,25 +1192,53 @@ private fun AttPill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val animBg by animateColorAsState(
+        targetValue = if (selected) fg else KarkhanaColors.SubtleBg,
+        animationSpec = Motion.quickTween(),
+        label = "attPillBg"
+    )
+    val animBorder by animateColorAsState(
+        targetValue = if (selected) fg else KarkhanaColors.Slate200,
+        animationSpec = Motion.quickTween(),
+        label = "attPillBorder"
+    )
+    val animScale by animateFloatAsState(
+        targetValue = if (selected) 1.02f else 1f,
+        animationSpec = Motion.SnapSpring,
+        label = "attPillScale"
+    )
+    val animTextColor by animateColorAsState(
+        targetValue = if (selected) {
+            if (fg == KarkhanaColors.Lime || KarkhanaColors.palette.isDark) Color(0xFF141414) else Color.White
+        } else KarkhanaColors.Slate700,
+        animationSpec = Motion.quickTween(),
+        label = "attPillText"
+    )
     Box(
         modifier = modifier
             .heightIn(min = 46.dp)
+            .graphicsLayer {
+                scaleX = animScale
+                scaleY = animScale
+            }
             .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) fg else KarkhanaColors.SubtleBg)
-            .border(1.dp, if (selected) fg else KarkhanaColors.Slate200, RoundedCornerShape(999.dp))
+            .background(animBg)
+            .border(1.dp, animBorder, RoundedCornerShape(999.dp))
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected
             }
-            .clickable(onClick = onClick)
+            .bentoPress(0.94f) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            color = if (selected) {
-                if (fg == KarkhanaColors.Lime || KarkhanaColors.palette.isDark) Color(0xFF141414) else Color.White
-            } else KarkhanaColors.Slate700,
+            color = animTextColor,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

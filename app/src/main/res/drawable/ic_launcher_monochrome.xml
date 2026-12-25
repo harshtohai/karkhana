@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Android 13+ monochrome themed icon layer for Brush Devanagari "का" -->
+    <group
+        android:translateX="21"
+        android:translateY="21"
+        android:scaleX="0.66"
+        android:scaleY="0.66">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M80,17.5a6.5,6.5 0,1 0,0.01 0z" />
+        <path
+            android:pathData="M16,26H68"
+            android:strokeColor="#000000"
+            android:strokeWidth="8.5"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M44,26V78"
+            android:strokeColor="#000000"
+            android:strokeWidth="9"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M44,46C30,34 15,44 18,58C21,71 37,68 44,56"
+            android:strokeColor="#000000"
+            android:strokeWidth="8.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M44,48C58,38 68,48 64,63C62,69 57,72 53,70"
+            android:strokeColor="#000000"
+            android:strokeWidth="8.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M77,38V78"
+            android:strokeColor="#000000"
+            android:strokeWidth="8.5"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
