@@ -9,23 +9,29 @@
 
 ## Download
 
-- **Direct APK Download (`v2.0.1`, ~1.56 MB):** [karkhana-v2.0.1.apk](https://github.com/harshtohai/karkhana/releases/download/v2.0.1/karkhana-v2.0.1.apk)
+- **Direct APK Download (`v2.1.0`, ~1.56 MB):** [karkhana-v2.1.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.1.0/karkhana-v2.1.0.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `cc1cbe7cba10adbe0a4649d5a87e918eaee4969afdb51bd6ef7cd431b98e2d00`
-- **Signing note:** `v2.0.1` is signed with a debug key for direct sideload testing.
+- **SHA-256:** Published in the [v2.1.0 release notes](https://github.com/harshtohai/karkhana/releases/tag/v2.1.0)
+- **Signing note:** `v2.1.0` is signed with a debug key for direct sideload testing.
 
 ---
 
 ## Features
 
+- **Safe Site Archive (`v2.1.0`)**
+  - Archive finished sites from the site **Info** tab (`Archive Site` / `Restore Site`) without losing any history or affecting `Overall` totals.
+  - Archived sites move neatly into a collapsible **`Archived (N)`** section on Home and stay searchable via universal search.
+- **Default Consumable Rate Card (`v2.1.0`)**
+  - Editable default rates for common items (`Welding Rods`, `Cutting Disk`, `Grinding Disk`, `Gas Cylinder`, `Safety Gloves`, plus custom items) in **Settings**.
+  - Live `qty × default rate` auto-fill when adding consumable stock (`+ Added`), with instant manual override.
 - **Brush Devanagari “का” Identity, Icons & V2 Motion (`Motion.kt`)**
   - Custom **Brush Devanagari “का”** adaptive launcher icon (`#111111` Carbon Obsidian, `#C6F432` Volt Lime, `#F4F4F0` Off-White, `#FF4520` Signal Vermilion seal dot) with **Android 13+ monochrome themed icon** support and matching in-app header brand mark.
   - Zero-bloat **Compose-native animations**: tactile press-scale springs (`bentoPress`), sliding capsule indicator on `BentoSegmentedTabs`, animated 5-block consumable meters, rolling `₹` profit counters (`AnimatedMoneyText`), `NavHost` fade/slide transitions, `180°` rotating Sun/Moon theme toggle, directional month slide on the `Daily Activity` calendar, and haptic-tick attendance bounces.
 - **Minimalist Dual-Polarity Bento UI (`DESIGN.md`)**
   - Matte Paper light mode (`#F1F1F1` / `#FFFFFF`) and Carbon Obsidian dark mode (`#0E0E0E` / `#1B1B1B`) with **Volt Lime**, **Signal Vermilion**, **Fresh Mint**, and **Utility Sky** signal accents.
-  - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), **universal search bar** across **Sites (incl. Godown), Workers, Machines, and Photos**, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`** with dedicated `PieChart` icon).
+  - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), **universal search bar** across **Sites (incl. Godown & Archived), Workers, Machines, and Photos**, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`** with dedicated `PieChart` icon).
 - **Site Activity Cards & Elapsed Time**
   - Clicking a site card or name (`↗`) opens its status, elapsed days, photos badge, and workers; each stat tile (`Workers`, `Machines`, `Profit / Loss`) jumps straight to its tab.
   - Profit/Loss stays **site-based** by default; combined totals live under the **`Overall`** tab.

@@ -237,6 +237,18 @@ data class Strings(
     val addWorkPhoto: String,
     val noPhotosYet: String,
     val captionOptional: String,
+    val statusArchived: String,
+    val archiveSite: String,
+    val restoreSite: String,
+    val archivedSites: String,
+    val siteArchivedMsg: String,
+    val siteRestoredMsg: String,
+    val rateCardTitle: String,
+    val rateCardHint: String,
+    val defaultRateLabel: String,
+    val addRateItem: String,
+    val autoRateApplied: String,
+    val edit: String,
 )
 
 val EnStrings = Strings(
@@ -469,6 +481,18 @@ val EnStrings = Strings(
     addWorkPhoto = "Add Work Photo",
     noPhotosYet = "No work photos yet. Tap + Add Work Photo to save site progress.",
     captionOptional = "Note / Caption (optional)",
+    statusArchived = "Archived",
+    archiveSite = "Archive Site",
+    restoreSite = "Restore Site",
+    archivedSites = "Archived",
+    siteArchivedMsg = "Site archived safely (books kept)",
+    siteRestoredMsg = "Site restored to Active",
+    rateCardTitle = "Consumable Rate Card",
+    rateCardHint = "Default rate per unit auto-fills cost when adding stock.",
+    defaultRateLabel = "Rate (₹)",
+    addRateItem = "Save Rate",
+    autoRateApplied = "Auto-filled from rate card",
+    edit = "Edit",
 )
 
 val HiStrings = Strings(
@@ -701,6 +725,18 @@ val HiStrings = Strings(
     addWorkPhoto = "काम की फ़ोटो जोड़ें",
     noPhotosYet = "अभी कोई काम की फ़ोटो नहीं है। + काम की फ़ोटो जोड़ें दबाकर साइट की प्रोग्रेस सेव करें।",
     captionOptional = "नोट / विवरण (ज़रूरी नहीं)",
+    statusArchived = "आर्काइव",
+    archiveSite = "साइट आर्काइव करें",
+    restoreSite = "साइट वापस लाएँ",
+    archivedSites = "आर्काइव साइट",
+    siteArchivedMsg = "साइट सुरक्षित रूप से आर्काइव हो गई (हिसाब सुरक्षित)",
+    siteRestoredMsg = "साइट फिर से चालू कर दी गई",
+    rateCardTitle = "सामग्री दर सूची (रेट कार्ड)",
+    rateCardHint = "स्टॉक जोड़ते समय तय दर से खर्च अपने-आप भर जाएगा।",
+    defaultRateLabel = "दर (₹)",
+    addRateItem = "दर सेव करें",
+    autoRateApplied = "रेट कार्ड से अपने-आप भरा गया",
+    edit = "बदलें",
 )
 
 fun stringsFor(lang: AppLang): Strings = if (lang == AppLang.HI) HiStrings else EnStrings

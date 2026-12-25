@@ -564,8 +564,9 @@ fun AddConsumableSheet(
     val s = LocalStrings.current
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf("pkt") }
-    var qtyText by remember { mutableStateOf("") }
+    var qtyText by remember { mutableStateOf("1") }
     var costText by remember { mutableStateOf("") }
+    var manualCost by remember { mutableStateOf(false) }
     var logExpense by remember { mutableStateOf(true) }
     var mode by remember { mutableStateOf(PaymentMode.CASH) }
     var partyName by remember { mutableStateOf("") }
@@ -573,22 +574,34 @@ fun AddConsumableSheet(
     var paidBy by remember { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
     var saving by remember { mutableStateOf(false) }
 
+    val matchedRate = state.consumableRateFor(name)
     val parsedQty = UiValidators.parsePositiveQtyStrict(qtyText)
     val qtyInvalid = qtyText.isNotBlank() && parsedQty == null
+    LaunchedEffect(matchedRate, parsedQty, manualCost) {
+        if (!manualCost && matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
+            val totalPaise = kotlin.math.round(matchedRate.defaultRatePaise * parsedQty).toLong()
+            costText = MoneyUtil.paiseToInput(totalPaise)
+        }
+    }
     val parsedCost = UiValidators.parsePositivePaiseStrict(costText)
     val costInvalid = costText.isNotBlank() && parsedCost == null
     val costNeedsQty = parsedCost != null && parsedCost > 0L && logExpense && (parsedQty == null || parsedQty <= 0.0)
+    val presetNames = remember(state.consumableRates) {
+        state.consumableRates.map { it.name }.ifEmpty { AppPrefs.DEFAULT_CONSUMABLE_PRESETS.map { it.first } }
+    }
 
     KarkhanaSheet(
         title = s.addConsumable,
         onDismiss = { if (!saving) onDismiss() }
     ) {
         ChipSelectRow(
-            items = AppPrefs.DEFAULT_CONSUMABLE_PRESETS.map { it.first },
+            items = presetNames,
             selected = name,
             onSelect = { picked ->
                 name = picked
-                unit = AppPrefs.DEFAULT_CONSUMABLE_PRESETS.firstOrNull { it.first == picked }?.second ?: "pcs"
+                val rc = state.consumableRateFor(picked)
+                unit = rc?.unit ?: AppPrefs.DEFAULT_CONSUMABLE_PRESETS.firstOrNull { it.first == picked }?.second ?: "pcs"
+                manualCost = false
             }
         )
         OutlinedTextField(
@@ -616,10 +629,20 @@ fun AddConsumableSheet(
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = costText, onValueChange = { costText = it },
+            value = costText,
+            onValueChange = {
+                costText = it
+                manualCost = it.isNotBlank()
+            },
             label = { Text(s.optionalCost) },
             isError = costInvalid,
-            supportingText = if (costInvalid) ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) }) else null,
+            supportingText = when {
+                costInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                !manualCost && matchedRate != null && matchedRate.defaultRatePaise > 0L -> ({
+                    Text("${s.autoRateApplied} (${MoneyUtil.formatPaise(matchedRate.defaultRatePaise)}/${matchedRate.unit})", color = KarkhanaColors.Green700)
+                })
+                else -> null
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
@@ -684,6 +707,7 @@ fun ConsumableLogSheet(
     var qtyText by remember(consumable.id, direction) { mutableStateOf(MoneyUtil.formatQty(defaultQty)) }
     var note by remember { mutableStateOf("") }
     var costText by remember { mutableStateOf("") }
+    var manualCost by remember(consumable.id, direction) { mutableStateOf(false) }
     var logExpense by remember { mutableStateOf(true) }
     var mode by remember { mutableStateOf(PaymentMode.CASH) }
     var partyName by remember { mutableStateOf("") }
@@ -691,8 +715,15 @@ fun ConsumableLogSheet(
     var paidBy by remember { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
     var saving by remember { mutableStateOf(false) }
 
+    val matchedRate = remember(state.consumableRates, consumable.name) { state.consumableRateFor(consumable.name) }
     val parsedQty = UiValidators.parsePositiveQtyStrict(qtyText)
     val qtyInvalid = qtyText.isNotBlank() && parsedQty == null
+    LaunchedEffect(isAdd, matchedRate, parsedQty, manualCost) {
+        if (isAdd && !manualCost && matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
+            val totalPaise = kotlin.math.round(matchedRate.defaultRatePaise * parsedQty).toLong()
+            costText = MoneyUtil.paiseToInput(totalPaise)
+        }
+    }
     val parsedCost = UiValidators.parsePositivePaiseStrict(costText)
     val costInvalid = costText.isNotBlank() && parsedCost == null
     val exceedsStock = !isAdd && parsedQty != null && parsedQty > currentStockLeft
@@ -797,10 +828,20 @@ fun ConsumableLogSheet(
         }
         if (isAdd) {
             OutlinedTextField(
-                value = costText, onValueChange = { costText = it },
+                value = costText,
+                onValueChange = {
+                    costText = it
+                    manualCost = it.isNotBlank()
+                },
                 label = { Text(s.optionalCost) },
                 isError = costInvalid,
-                supportingText = if (costInvalid) ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) }) else null,
+                supportingText = when {
+                    costInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                    !manualCost && matchedRate != null && matchedRate.defaultRatePaise > 0L -> ({
+                        Text("${s.autoRateApplied} (${MoneyUtil.formatPaise(matchedRate.defaultRatePaise)}/${matchedRate.unit})", color = KarkhanaColors.Green700)
+                    })
+                    else -> null
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )

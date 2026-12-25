@@ -69,6 +69,9 @@ fun HomeScreen(
     val s = LocalStrings.current
     val today = DateUtil.todayIso()
     val realSites = state.realSites
+    val visibleSites = state.visibleRealSites
+    val archivedSites = state.archivedRealSites
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     var homeTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Home (Sites), 1 = Overall
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
@@ -450,7 +453,7 @@ fun HomeScreen(
                         ) {
                             Column {
                                 Text(
-                                    "${s.sites} (${realSites.size})",
+                                    "${s.sites} (${visibleSites.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -480,10 +483,10 @@ fun HomeScreen(
                         }
                     }
 
-                    if (realSites.isEmpty()) {
+                    if (visibleSites.isEmpty() && archivedSites.isEmpty()) {
                         item { EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite) }
                     } else {
-                        items(realSites, key = { it.id }) { site ->
+                        items(visibleSites, key = { it.id }) { site ->
                             val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
                             SiteActivityCard(
                                 site = site,
@@ -496,6 +499,62 @@ fun HomeScreen(
                                 onOpenMoney = { onOpenSiteTab(site.id, 2) },
                                 onOpenPhotos = { onOpenSiteTab(site.id, 3) }
                             )
+                        }
+                        if (archivedSites.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    color = KarkhanaColors.SubtleBg,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, KarkhanaColors.Slate200),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { showArchived = !showArchived }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(AppIcons.Box, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                "${s.archivedSites} (${archivedSites.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = KarkhanaColors.Slate600
+                                            )
+                                        }
+                                        Icon(
+                                            if (showArchived) AppIcons.ChevronLeft else AppIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = KarkhanaColors.Slate600,
+                                            modifier = Modifier.size(18.dp).graphicsLayer {
+                                                rotationZ = if (showArchived) 90f else 0f
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            if (showArchived) {
+                                items(archivedSites, key = { "arch_${it.id}" }) { site ->
+                                    val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
+                                    SiteActivityCard(
+                                        site = site,
+                                        workerCount = state.workers.count { it.currentSiteId == site.id },
+                                        machineCount = state.machines.count { it.currentSiteId == site.id },
+                                        photoCount = state.sitePhotos.count { it.siteId == site.id },
+                                        fin = fin,
+                                        onOpenAttendance = { onOpenSiteTab(site.id, 0) },
+                                        onOpenMachines = { onOpenSiteTab(site.id, 1) },
+                                        onOpenMoney = { onOpenSiteTab(site.id, 2) },
+                                        onOpenPhotos = { onOpenSiteTab(site.id, 3) }
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {

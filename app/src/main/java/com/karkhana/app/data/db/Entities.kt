@@ -9,6 +9,7 @@ object SiteStatus {
     const val ACTIVE = "ACTIVE"
     const val ON_HOLD = "ON_HOLD"
     const val COMPLETED = "COMPLETED"
+    const val ARCHIVED = "ARCHIVED"
     val ALL = listOf(ACTIVE, ON_HOLD, COMPLETED)
 }
 

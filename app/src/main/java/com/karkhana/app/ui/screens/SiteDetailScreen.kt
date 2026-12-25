@@ -893,6 +893,30 @@ fun SiteDetailScreen(
                             }
                         }
                         item {
+                            val isArchived = site.status == SiteStatus.ARCHIVED
+                            OutlinedButton(
+                                onClick = {
+                                    vm.setSiteArchived(
+                                        site = site,
+                                        archived = !isArchived,
+                                        onDone = {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(if (isArchived) s.siteRestoredMsg else s.siteArchivedMsg)
+                                            }
+                                        },
+                                        onError = {
+                                            scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(if (isArchived) AppIcons.Restore else AppIcons.Box, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (isArchived) s.restoreSite else s.archiveSite, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        item {
                             OutlinedButton(
                                 onClick = { showDeleteSite = true },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

@@ -486,6 +486,7 @@ fun StatusPill(
 fun siteStatusLabel(status: String, s: Strings): String = when (status) {
     SiteStatus.ACTIVE -> s.statusActive
     SiteStatus.ON_HOLD -> s.statusOnHold
+    SiteStatus.ARCHIVED -> s.statusArchived
     else -> s.statusCompleted
 }
 
@@ -500,6 +501,7 @@ fun machineStateLabel(state: String, s: Strings): String = when (state) {
 fun siteStatusStyle(status: String, s: Strings): Triple<String, Color, Color> = when (status) {
     SiteStatus.ACTIVE -> Triple(siteStatusLabel(status, s), KarkhanaColors.Green700, KarkhanaColors.Green100)
     SiteStatus.ON_HOLD -> Triple(siteStatusLabel(status, s), KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+    SiteStatus.ARCHIVED -> Triple(siteStatusLabel(status, s), KarkhanaColors.Slate600, KarkhanaColors.Gray100)
     else -> Triple(siteStatusLabel(status, s), KarkhanaColors.Gray700, KarkhanaColors.Gray100)
 }
 

@@ -104,4 +104,40 @@ class AppPrefsTest {
         prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.SYSTEM)
         assertEquals(com.karkhana.app.data.prefs.AppThemeMode.SYSTEM, prefs.getThemeMode())
     }
+
+    @Test
+    fun consumableRateCardCrudAndFallback() {
+        val defaults = prefs.getConsumableRates()
+        assertEquals(AppPrefs.DEFAULT_CONSUMABLE_RATES, defaults)
+
+        val updated = prefs.upsertConsumableRate(
+            com.karkhana.app.data.prefs.ConsumableRateItem("  welding rods ", "box", 72_000L)
+        )
+        assertEquals(defaults.size, updated.size)
+        val match = updated.first { it.name.equals("Welding Rods", ignoreCase = true) }
+        assertEquals("box", match.unit)
+        assertEquals(72_000L, match.defaultRatePaise)
+
+        val added = prefs.upsertConsumableRate(
+            com.karkhana.app.data.prefs.ConsumableRateItem("Primer Paint", "ltr", 28_000L)
+        )
+        assertEquals(defaults.size + 1, added.size)
+
+        val removed = prefs.removeConsumableRate("primer paint")
+        assertEquals(defaults.size, removed.size)
+
+        // Removing all restores defaults
+        var cur = prefs.getConsumableRates()
+        for (item in cur.toList()) {
+            cur = prefs.removeConsumableRate(item.name)
+        }
+        assertEquals(AppPrefs.DEFAULT_CONSUMABLE_RATES, cur)
+
+        // Corrupted JSON falls back cleanly
+        context.getSharedPreferences("karkhana_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("consumable_rates", "{bad")
+            .commit()
+        assertEquals(AppPrefs.DEFAULT_CONSUMABLE_RATES, prefs.getConsumableRates())
+    }
 }

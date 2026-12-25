@@ -289,13 +289,108 @@ fun SettingsScreen(
                 }
             }
 
+            // Default Consumable Rate Card
+            item {
+                var rateName by rememberSaveable { mutableStateOf("") }
+                var rateUnit by rememberSaveable { mutableStateOf("pcs") }
+                var rateAmount by rememberSaveable { mutableStateOf("") }
+                val parsedRate = UiValidators.parsePositivePaiseStrict(rateAmount)
+                KarkhanaCard {
+                    Text(s.rateCardTitle, style = MaterialTheme.typography.titleMedium)
+                    Text(s.rateCardHint, style = MaterialTheme.typography.bodySmall, color = KarkhanaColors.Slate600)
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.consumableRates.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        "${com.karkhana.app.util.MoneyUtil.formatPaise(item.defaultRatePaise)} / ${item.unit}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = KarkhanaColors.Green700
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        rateName = item.name
+                                        rateUnit = item.unit
+                                        rateAmount = com.karkhana.app.util.MoneyUtil.paiseToInput(item.defaultRatePaise)
+                                    }
+                                ) {
+                                    Text(s.edit, fontSize = MaterialTheme.typography.labelMedium.fontSize)
+                                }
+                                IconButton(
+                                    onClick = { vm.removeConsumableRate(item.name) },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(AppIcons.Close, s.remove, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = KarkhanaColors.Slate200)
+                    OutlinedTextField(
+                        value = rateName,
+                        onValueChange = { rateName = it },
+                        label = { Text(s.itemName) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = rateUnit,
+                            onValueChange = { rateUnit = it },
+                            label = { Text(s.unit) },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        OutlinedTextField(
+                            value = rateAmount,
+                            onValueChange = { rateAmount = it },
+                            label = { Text(s.defaultRateLabel) },
+                            isError = rateAmount.isNotBlank() && parsedRate == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            singleLine = true,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            val paise = parsedRate ?: return@Button
+                            vm.upsertConsumableRate(
+                                com.karkhana.app.data.prefs.ConsumableRateItem(
+                                    name = rateName.trim(),
+                                    unit = rateUnit.trim().ifEmpty { "pcs" },
+                                    defaultRatePaise = paise
+                                )
+                            )
+                            rateName = ""
+                            rateUnit = "pcs"
+                            rateAmount = ""
+                        },
+                        enabled = rateName.isNotBlank() && parsedRate != null,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        Text(s.addRateItem, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             // Storage & About
             item {
                 KarkhanaCard(contentPadding = 12.dp) {
                     Text(s.storageUsed, style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(4.dp))
                     Text("${s.databaseLabel}: $dbSizeKb KB  •  ${s.photosLabel}: $photoSizeMb", style = MaterialTheme.typography.bodyMedium)
-                    Text("${s.appName} v1.0.0 • ${s.offlineBadge}", style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                    Text("${s.appName} v${com.karkhana.app.BuildConfig.VERSION_NAME} • ${s.offlineBadge}", style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
                 }
             }
         }

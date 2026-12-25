@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.karkhana.app.KarkhanaApp
 import com.karkhana.app.data.db.*
 import com.karkhana.app.data.prefs.AppThemeMode
+import com.karkhana.app.data.prefs.ConsumableRateItem
 import com.karkhana.app.data.repository.FinancialSummary
 import com.karkhana.app.data.repository.KarkhanaRepository
 import com.karkhana.app.data.repository.WorkerLedgerSummary
@@ -35,6 +36,7 @@ data class KarkhanaUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val roleTags: List<String> = emptyList(),
     val paidByTags: List<String> = emptyList(),
+    val consumableRates: List<ConsumableRateItem> = emptyList(),
     val lastBackupMs: Long = 0L,
     val isLoaded: Boolean = false,
     val isExportingBackup: Boolean = false,
@@ -42,7 +44,12 @@ data class KarkhanaUiState(
 ) {
     val godownSite: SiteEntity? get() = sites.firstOrNull { it.isGodown }
     val realSites: List<SiteEntity> get() = sites.filter { !it.isGodown }
+    val visibleRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status != SiteStatus.ARCHIVED }
+    val archivedRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status == SiteStatus.ARCHIVED }
     val activeRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status == SiteStatus.ACTIVE }
+
+    fun consumableRateFor(name: String): ConsumableRateItem? =
+        consumableRates.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
     fun siteName(id: Long?, s: Strings): String {
         if (id == null) return s.unassigned
@@ -116,6 +123,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             themeMode = prefs.getThemeMode(),
             roleTags = prefs.getRoleTags(),
             paidByTags = prefs.getPaidByTags(),
+            consumableRates = prefs.getConsumableRates(),
             lastBackupMs = prefs.getLastBackupMs()
         )
     )
@@ -228,6 +236,31 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             val updated = prefs.removePaidByTag(tag)
             _uiState.update { it.copy(paidByTags = updated) }
         }
+    }
+
+    fun upsertConsumableRate(item: ConsumableRateItem) {
+        synchronized(tagLock) {
+            val updated = prefs.upsertConsumableRate(item)
+            _uiState.update { it.copy(consumableRates = updated) }
+        }
+    }
+
+    fun removeConsumableRate(name: String) {
+        synchronized(tagLock) {
+            val updated = prefs.removeConsumableRate(name)
+            _uiState.update { it.copy(consumableRates = updated) }
+        }
+    }
+
+    fun setSiteArchived(
+        site: SiteEntity,
+        archived: Boolean,
+        onDone: () -> Unit = {},
+        onError: () -> Unit = {}
+    ) {
+        if (site.isGodown) return
+        val nextStatus = if (archived) SiteStatus.ARCHIVED else SiteStatus.ACTIVE
+        saveSite(site.copy(status = nextStatus), onDone = { onDone() }, onError = onError)
     }
 
     // --- Financial & Ledger ---
