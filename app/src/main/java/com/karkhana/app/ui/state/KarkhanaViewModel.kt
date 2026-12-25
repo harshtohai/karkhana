@@ -8,6 +8,7 @@ import com.karkhana.app.KarkhanaApp
 import com.karkhana.app.data.db.*
 import com.karkhana.app.data.prefs.AppThemeMode
 import com.karkhana.app.data.prefs.ConsumableRateItem
+import com.karkhana.app.data.prefs.RecycleBinItem
 import com.karkhana.app.data.repository.FinancialSummary
 import com.karkhana.app.data.repository.KarkhanaRepository
 import com.karkhana.app.data.repository.WorkerLedgerSummary
@@ -37,6 +38,11 @@ data class KarkhanaUiState(
     val roleTags: List<String> = emptyList(),
     val paidByTags: List<String> = emptyList(),
     val consumableRates: List<ConsumableRateItem> = emptyList(),
+    val siteOrderIds: List<Long> = emptyList(),
+    val pinnedSiteIds: Set<Long> = emptySet(),
+    val pinnedPhotoIds: Set<Long> = emptySet(),
+    val tempWorkerIds: Set<Long> = emptySet(),
+    val recycleBinItems: List<RecycleBinItem> = emptyList(),
     val lastBackupMs: Long = 0L,
     val isLoaded: Boolean = false,
     val isExportingBackup: Boolean = false,
@@ -45,8 +51,21 @@ data class KarkhanaUiState(
     val godownSite: SiteEntity? get() = sites.firstOrNull { it.isGodown }
     val realSites: List<SiteEntity> get() = sites.filter { !it.isGodown }
     val visibleRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status != SiteStatus.ARCHIVED }
+    val orderedVisibleRealSites: List<SiteEntity>
+        get() {
+            val base = visibleRealSites
+            val orderIndex = siteOrderIds.withIndex().associate { it.value to it.index }
+            return base.sortedWith(
+                compareByDescending<SiteEntity> { it.id in pinnedSiteIds }
+                    .thenBy { orderIndex[it.id] ?: Int.MAX_VALUE }
+                    .thenBy { it.id }
+            )
+        }
     val archivedRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status == SiteStatus.ARCHIVED }
     val activeRealSites: List<SiteEntity> get() = sites.filter { !it.isGodown && it.status == SiteStatus.ACTIVE }
+
+    fun isTempWorker(workerId: Long): Boolean = workerId in tempWorkerIds
+    fun isPhotoPinned(photoId: Long): Boolean = photoId in pinnedPhotoIds
 
     fun consumableRateFor(name: String): ConsumableRateItem? =
         consumableRates.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
@@ -124,6 +143,11 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             roleTags = prefs.getRoleTags(),
             paidByTags = prefs.getPaidByTags(),
             consumableRates = prefs.getConsumableRates(),
+            siteOrderIds = prefs.getSiteOrderIds(),
+            pinnedSiteIds = prefs.getPinnedSiteIds(),
+            pinnedPhotoIds = prefs.getPinnedPhotoIds(),
+            tempWorkerIds = prefs.getTempWorkerIds(),
+            recycleBinItems = prefs.getRecycleBin(),
             lastBackupMs = prefs.getLastBackupMs()
         )
     )
@@ -261,6 +285,110 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         if (site.isGodown) return
         val nextStatus = if (archived) SiteStatus.ARCHIVED else SiteStatus.ACTIVE
         saveSite(site.copy(status = nextStatus), onDone = { onDone() }, onError = onError)
+    }
+
+    fun togglePinSite(siteId: Long) {
+        synchronized(tagLock) {
+            val updated = prefs.togglePinnedSite(siteId)
+            _uiState.update { it.copy(pinnedSiteIds = updated) }
+        }
+    }
+
+    fun saveSiteOrder(ids: List<Long>) {
+        synchronized(tagLock) {
+            val clean = ids.distinct()
+            prefs.setSiteOrderIds(clean)
+            _uiState.update { it.copy(siteOrderIds = clean) }
+        }
+    }
+
+    fun moveSiteInOrder(siteId: Long, delta: Int) {
+        val current = _uiState.value.orderedVisibleRealSites.map { it.id }.toMutableList()
+        val idx = current.indexOf(siteId)
+        if (idx < 0) return
+        val target = (idx + delta).coerceIn(0, current.lastIndex)
+        if (target == idx) return
+        val moved = current.removeAt(idx)
+        current.add(target, moved)
+        saveSiteOrder(current)
+    }
+
+    fun togglePinPhoto(photoId: Long) {
+        synchronized(tagLock) {
+            val updated = prefs.togglePinnedPhoto(photoId)
+            _uiState.update { it.copy(pinnedPhotoIds = updated) }
+        }
+    }
+
+    fun addQuickTempWorker(
+        siteId: Long,
+        name: String,
+        dailyWagePaise: Long,
+        paidCashToday: Boolean,
+        onDone: () -> Unit = {},
+        onError: () -> Unit = {}
+    ) {
+        if (name.isBlank() || dailyWagePaise <= 0L) return
+        viewModelScope.launch {
+            runCatching {
+                val today = DateUtil.todayIso()
+                val workerId = repo.saveWorker(
+                    existing = null,
+                    name = name.trim(),
+                    phone = "",
+                    roleTag = "Helper",
+                    photoPath = null,
+                    currentSiteId = siteId,
+                    dailyWagePaise = dailyWagePaise,
+                    wageEffectiveFrom = today
+                )
+                synchronized(tagLock) {
+                    val updatedTemps = prefs.setTempWorker(workerId, true)
+                    _uiState.update { it.copy(tempWorkerIds = updatedTemps) }
+                }
+                repo.setAttendance(workerId, siteId, today, AttendanceStatus.PRESENT)
+                if (paidCashToday) {
+                    repo.savePayment(
+                        PaymentEntity(
+                            siteId = siteId,
+                            workerId = workerId,
+                            direction = PaymentDirection.OUT,
+                            category = PaymentCategory.WAGE_SETTLEMENT,
+                            amountPaise = dailyWagePaise,
+                            mode = PaymentMode.CASH,
+                            partyName = name.trim(),
+                            paidByTag = _uiState.value.paidByTags.firstOrNull() ?: "Self",
+                            refNote = "Temp / Badli daily payout",
+                            date = today
+                        )
+                    )
+                }
+            }.onSuccess { onDone() }
+                .onFailure { onError() }
+        }
+    }
+
+    fun updateMachineStateQuick(
+        machine: MachineEntity,
+        newState: String,
+        onDone: () -> Unit = {},
+        onError: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                repo.saveMachine(
+                    existing = machine,
+                    name = machine.name,
+                    typeTag = machine.typeTag,
+                    serialNo = machine.serialNo,
+                    state = newState,
+                    locationSiteId = machine.currentSiteId,
+                    photoPath = machine.photoPath,
+                    notes = machine.notes
+                )
+            }.onSuccess { onDone() }
+                .onFailure { onError() }
+        }
     }
 
     // --- Financial & Ledger ---
@@ -563,8 +691,35 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deletePayment(payment) }
-                .onSuccess { onDone() }
+            runCatching {
+                val obj = org.json.JSONObject().apply {
+                    put("siteId", payment.siteId)
+                    if (payment.workerId != null) put("workerId", payment.workerId)
+                    put("direction", payment.direction)
+                    put("category", payment.category)
+                    put("amountPaise", payment.amountPaise)
+                    put("mode", payment.mode)
+                    put("partyName", payment.partyName)
+                    put("partyNumber", payment.partyNumber)
+                    put("paidByTag", payment.paidByTag)
+                    put("refNote", payment.refNote)
+                    if (!payment.receiptPhotoPath.isNullOrBlank()) put("receiptPhotoPath", payment.receiptPhotoPath)
+                    put("date", payment.date)
+                }
+                repo.deletePayment(payment, deletePhotoFile = false)
+                val siteLbl = _uiState.value.siteName(payment.siteId)
+                val item = RecycleBinItem(
+                    id = "pay_${payment.id}_${System.currentTimeMillis()}",
+                    kind = "PAYMENT",
+                    title = "${com.karkhana.app.util.MoneyUtil.formatPaise(payment.amountPaise)} • ${payment.category.replace('_', ' ')}",
+                    subtitle = "$siteLbl • ${payment.date}${if (payment.partyName.isNotBlank()) " • ${payment.partyName}" else ""}",
+                    payloadJson = obj.toString()
+                )
+                synchronized(tagLock) {
+                    val updated = prefs.addRecycleBinItem(item)
+                    _uiState.update { it.copy(recycleBinItems = updated) }
+                }
+            }.onSuccess { onDone() }
                 .onFailure { onError() }
         }
     }
@@ -590,9 +745,80 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deleteSitePhoto(photo) }
-                .onSuccess { onDone() }
+            runCatching {
+                val obj = org.json.JSONObject().apply {
+                    put("siteId", photo.siteId)
+                    put("photoPath", photo.photoPath)
+                    put("caption", photo.caption)
+                }
+                repo.deleteSitePhoto(photo, deletePhotoFile = false)
+                val siteLbl = _uiState.value.siteName(photo.siteId)
+                val item = RecycleBinItem(
+                    id = "photo_${photo.id}_${System.currentTimeMillis()}",
+                    kind = "SITE_PHOTO",
+                    title = photo.caption.ifBlank { "Work Photo" },
+                    subtitle = "$siteLbl • ${DateUtil.formatShortDateFromMs(photo.takenAt)}",
+                    payloadJson = obj.toString()
+                )
+                synchronized(tagLock) {
+                    val updated = prefs.addRecycleBinItem(item)
+                    _uiState.update { it.copy(recycleBinItems = updated) }
+                }
+            }.onSuccess { onDone() }
                 .onFailure { onError() }
+        }
+    }
+
+    fun restoreRecycleItem(
+        item: RecycleBinItem,
+        onDone: () -> Unit = {},
+        onError: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val obj = org.json.JSONObject(item.payloadJson)
+                when (item.kind) {
+                    "PAYMENT" -> {
+                        val workerId = if (obj.has("workerId")) obj.optLong("workerId") else null
+                        val receipt = obj.optString("receiptPhotoPath").takeIf { it.isNotBlank() }
+                        repo.savePayment(
+                            PaymentEntity(
+                                siteId = obj.getLong("siteId"),
+                                workerId = workerId,
+                                direction = obj.optString("direction", PaymentDirection.OUT),
+                                category = obj.optString("category", PaymentCategory.FOOD_MISC),
+                                amountPaise = obj.getLong("amountPaise"),
+                                mode = obj.optString("mode", PaymentMode.CASH),
+                                partyName = obj.optString("partyName"),
+                                partyNumber = obj.optString("partyNumber"),
+                                paidByTag = obj.optString("paidByTag", "Self"),
+                                refNote = obj.optString("refNote"),
+                                receiptPhotoPath = receipt,
+                                date = obj.optString("date", DateUtil.todayIso())
+                            )
+                        )
+                    }
+                    "SITE_PHOTO" -> {
+                        repo.addSitePhoto(
+                            siteId = obj.getLong("siteId"),
+                            photoPath = obj.getString("photoPath"),
+                            caption = obj.optString("caption")
+                        )
+                    }
+                }
+                synchronized(tagLock) {
+                    val updated = prefs.removeRecycleBinItem(item.id)
+                    _uiState.update { it.copy(recycleBinItems = updated) }
+                }
+            }.onSuccess { onDone() }
+                .onFailure { onError() }
+        }
+    }
+
+    fun clearRecycleBin() {
+        synchronized(tagLock) {
+            val updated = prefs.clearRecycleBin()
+            _uiState.update { it.copy(recycleBinItems = updated) }
         }
     }
 

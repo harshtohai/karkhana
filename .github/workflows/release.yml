@@ -46,8 +46,31 @@ jobs:
       - name: Run Android Lint
         run: gradle --no-daemon lintDebug
 
+      - name: Prepare optional release keystore
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/karkhana-release.jks"
+            echo "RELEASE_STORE_FILE=${RUNNER_TEMP}/karkhana-release.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "note=Signed with the repository release keystore." >> "$GITHUB_OUTPUT"
+          else
+            echo "note=Signed with a debug key (add KEYSTORE_BASE64 secrets for release signing; see docs/release-signing.md)." >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build R8 Release APK
         run: gradle --no-daemon -Pkotlin.compiler.execution.strategy=in-process assembleRelease
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/karkhana-release.jks"
 
       - name: Prepare APK asset & SHA-256
         id: apk
@@ -74,14 +97,12 @@ jobs:
             - **APK:** `${{ steps.apk.outputs.name }}` (`${{ steps.apk.outputs.size }}` bytes, R8-minified + resource-shrunk)
             - **Android:** 7.0+ (`minSdk 24`) to Android 15 (`targetSdk 35`)
             - **SHA-256:** `${{ steps.apk.outputs.sha256 }}`
-            - **Signing note:** Signed with a debug key for direct sideload testing.
+            - **Signing note:** ${{ steps.sign.outputs.note }}
 
             ## Highlights
-            - **100% Offline Single-Phone App** (Room SQLite, `JournalMode.TRUNCATE`, compressed local photos)
-            - **Sites & Permanent `Godown / Store`** with history protection (`RESTRICT` FKs)
-            - **Workers, Photos, Role Tags, Effective-Dated Wage History & 1-Tap `P / ½ / A` Attendance** (no overtime)
-            - **Machines (4 states)** + separate location + immutable site-to-site transfer timeline
-            - **Consumables (`Added / Used / Left`)** with optional purchase cost auto-logging
-            - **Hisab & Payment Labels** (`Mode`, `Paid To/From`, `Phone/UPI/Last 4`, `Paid By`, `Ref/Note`, receipt photo)
+            - **100% Offline Single-Phone App** (Room SQLite v2, `JournalMode.TRUNCATE`, compressed local photos, EN / हिं)
+            - **Gestures & Quick Menus:** long-press menus on Sites, Payments (Duplicate for Today), and Machines (Move / Mark Broken); Pin & reorder sites; double-tap `₹` profit privacy mask; horizontal day scrubber with haptic ticks; hold `−`/`+` fast auto-repeat steppers; morphing scroll FAB
+            - **Pinch-to-Zoom Photo Lightbox**, **Site Bills proof gallery**, and **Pinned Drawings / Measurement photos**
+            - **Field Accounting:** Quick Daily/Badli temp workers, smart over-advance warning (Earned vs Given), `WORKER_BONUS` / `WORKER_DEDUCTION` lines, Safe Site Archive, and Default Consumable Rate Card
+            - **30-Day Recycle Bin**, **High-Contrast Outdoor Sunlight Mode**, crisp icons & dual-polarity `New Site` pill, and **app icon long-press shortcuts**
             - **WhatsApp-ready PDF & PNG** exports + **`.zip` Backup & Restore** with integrity checks & rollback
-            - **Bilingual English + Hindi (`EN / हिं`)** outdoor Safety Amber + Deep Slate theme

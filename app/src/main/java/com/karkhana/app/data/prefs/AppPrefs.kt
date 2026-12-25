@@ -7,6 +7,7 @@ import org.json.JSONArray
 enum class AppThemeMode(val code: String) {
     LIGHT("light"),
     DARK("dark"),
+    SUNLIGHT("sunlight"),
     SYSTEM("system")
 }
 
@@ -20,6 +21,13 @@ class AppPrefs(context: Context) {
         private const val KEY_PAID_BY_TAGS = "paid_by_tags"
         private const val KEY_LAST_BACKUP = "last_backup_ms"
         private const val KEY_CONSUMABLE_RATES = "consumable_rates"
+        private const val KEY_SITE_ORDER = "site_order_ids"
+        private const val KEY_PINNED_SITES = "pinned_site_ids"
+        private const val KEY_PINNED_PHOTOS = "pinned_photo_ids"
+        private const val KEY_TEMP_WORKERS = "temp_worker_ids"
+        private const val KEY_RECYCLE_BIN = "recycle_bin_v1"
+        private const val RECYCLE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+        private const val RECYCLE_MAX_ITEMS = 100
 
         val DEFAULT_ROLE_TAGS = listOf(
             "Helper", "Karigar", "Welder", "Fitter", "Grinder", "Painter", "Supervisor"
@@ -55,6 +63,7 @@ class AppPrefs(context: Context) {
 
     fun getThemeMode(): AppThemeMode = when (prefs.getString(KEY_THEME_MODE, "light")) {
         "dark" -> AppThemeMode.DARK
+        "sunlight" -> AppThemeMode.SUNLIGHT
         "system" -> AppThemeMode.SYSTEM
         else -> AppThemeMode.LIGHT
     }
@@ -70,6 +79,101 @@ class AppPrefs(context: Context) {
     fun getPaidByTags(): List<String> = readList(KEY_PAID_BY_TAGS, DEFAULT_PAID_BY_TAGS)
     fun addPaidByTag(tag: String): List<String> = addToList(KEY_PAID_BY_TAGS, DEFAULT_PAID_BY_TAGS, tag)
     fun removePaidByTag(tag: String): List<String> = removeFromList(KEY_PAID_BY_TAGS, DEFAULT_PAID_BY_TAGS, tag)
+
+    // --- Site Order & Pinning (zero migration) ---
+    fun getSiteOrderIds(): List<Long> = readLongList(KEY_SITE_ORDER)
+    fun setSiteOrderIds(ids: List<Long>) = writeLongList(KEY_SITE_ORDER, ids)
+
+    fun getPinnedSiteIds(): Set<Long> = readLongList(KEY_PINNED_SITES).toSet()
+    fun togglePinnedSite(siteId: Long): Set<Long> = synchronized(listLock) {
+        val next = readLongList(KEY_PINNED_SITES).toMutableSet()
+        if (!next.add(siteId)) next.remove(siteId)
+        writeLongList(KEY_PINNED_SITES, next.toList())
+        next
+    }
+
+    // --- Pinned Drawing / Reference Photos (zero migration) ---
+    fun getPinnedPhotoIds(): Set<Long> = readLongList(KEY_PINNED_PHOTOS).toSet()
+    fun togglePinnedPhoto(photoId: Long): Set<Long> = synchronized(listLock) {
+        val next = readLongList(KEY_PINNED_PHOTOS).toMutableSet()
+        if (!next.add(photoId)) next.remove(photoId)
+        writeLongList(KEY_PINNED_PHOTOS, next.toList())
+        next
+    }
+
+    // --- Quick Daily / Badli Temp Workers (zero migration) ---
+    fun getTempWorkerIds(): Set<Long> = readLongList(KEY_TEMP_WORKERS).toSet()
+    fun setTempWorker(workerId: Long, isTemp: Boolean): Set<Long> = synchronized(listLock) {
+        val next = readLongList(KEY_TEMP_WORKERS).toMutableSet()
+        if (isTemp) next.add(workerId) else next.remove(workerId)
+        writeLongList(KEY_TEMP_WORKERS, next.toList())
+        next
+    }
+
+    // --- 30-Day Recycle Bin (zero migration) ---
+    fun getRecycleBin(nowMs: Long = System.currentTimeMillis()): List<RecycleBinItem> = synchronized(listLock) {
+        val raw = prefs.getString(KEY_RECYCLE_BIN, null) ?: return@synchronized emptyList()
+        val parsed = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val id = obj.optString("id").trim()
+                val kind = obj.optString("kind").trim()
+                val payload = obj.optString("payload")
+                val deletedAt = obj.optLong("deletedAtMs", 0L)
+                if (id.isEmpty() || kind.isEmpty() || deletedAt <= 0L) return@mapNotNull null
+                RecycleBinItem(
+                    id = id,
+                    kind = kind,
+                    title = obj.optString("title"),
+                    subtitle = obj.optString("subtitle"),
+                    payloadJson = payload,
+                    deletedAtMs = deletedAt
+                )
+            }
+        }.getOrDefault(emptyList())
+        val fresh = parsed.filter { nowMs - it.deletedAtMs <= RECYCLE_TTL_MS }
+            .sortedByDescending { it.deletedAtMs }
+            .take(RECYCLE_MAX_ITEMS)
+        if (fresh.size != parsed.size) saveRecycleBin(fresh)
+        fresh
+    }
+
+    fun addRecycleBinItem(item: RecycleBinItem, nowMs: Long = System.currentTimeMillis()): List<RecycleBinItem> =
+        synchronized(listLock) {
+            val current = getRecycleBin(nowMs).toMutableList()
+            current.removeAll { it.id == item.id }
+            current.add(0, item)
+            val trimmed = current.take(RECYCLE_MAX_ITEMS)
+            saveRecycleBin(trimmed)
+            trimmed
+        }
+
+    fun removeRecycleBinItem(id: String): List<RecycleBinItem> = synchronized(listLock) {
+        val updated = getRecycleBin().filterNot { it.id == id }
+        saveRecycleBin(updated)
+        updated
+    }
+
+    fun clearRecycleBin(): List<RecycleBinItem> = synchronized(listLock) {
+        prefs.edit().remove(KEY_RECYCLE_BIN).apply()
+        emptyList()
+    }
+
+    private fun saveRecycleBin(items: List<RecycleBinItem>) {
+        val arr = JSONArray()
+        for (it in items) {
+            val obj = org.json.JSONObject()
+            obj.put("id", it.id)
+            obj.put("kind", it.kind)
+            obj.put("title", it.title)
+            obj.put("subtitle", it.subtitle)
+            obj.put("payload", it.payloadJson)
+            obj.put("deletedAtMs", it.deletedAtMs)
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_RECYCLE_BIN, arr.toString()).apply()
+    }
 
     fun getConsumableRates(): List<ConsumableRateItem> {
         val raw = prefs.getString(KEY_CONSUMABLE_RATES, null) ?: return DEFAULT_CONSUMABLE_RATES
@@ -129,6 +233,23 @@ class AppPrefs(context: Context) {
 
     private val listLock = Any()
 
+    private fun readLongList(key: String): List<Long> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val v = arr.optLong(idx, Long.MIN_VALUE)
+                if (v == Long.MIN_VALUE) null else v
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeLongList(key: String, ids: List<Long>) {
+        val arr = JSONArray()
+        ids.distinct().forEach { arr.put(it) }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
     private fun readList(key: String, defaults: List<String>): List<String> {
         val raw = prefs.getString(key, null) ?: return defaults
         return runCatching {
@@ -165,4 +286,13 @@ data class ConsumableRateItem(
     val name: String,
     val unit: String,
     val defaultRatePaise: Long
+)
+
+data class RecycleBinItem(
+    val id: String,
+    val kind: String, // "PAYMENT" | "SITE_PHOTO"
+    val title: String,
+    val subtitle: String,
+    val payloadJson: String,
+    val deletedAtMs: Long = System.currentTimeMillis()
 )

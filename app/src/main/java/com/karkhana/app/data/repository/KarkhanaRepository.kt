@@ -11,7 +11,9 @@ data class FinancialSummary(
     val wagesEarnedPaise: Long = 0L,
     val workerAdvancesPaise: Long = 0L,
     val workerSettlementsPaise: Long = 0L,
-    val otherExpensesPaise: Long = 0L
+    val otherExpensesPaise: Long = 0L,
+    val workerBonusPaise: Long = 0L,
+    val workerDeductionPaise: Long = 0L
 ) {
     val workerPaidPaise: Long get() = workerAdvancesPaise + workerSettlementsPaise
     val workerPendingDuePaise: Long get() = wagesEarnedPaise - workerPaidPaise
@@ -27,7 +29,9 @@ data class WorkerLedgerSummary(
     val absentDays: Int = 0,
     val earnedPaise: Long = 0L,
     val advancesPaise: Long = 0L,
-    val settlementsPaise: Long = 0L
+    val settlementsPaise: Long = 0L,
+    val bonusPaise: Long = 0L,
+    val deductionPaise: Long = 0L
 ) {
     val totalPaidPaise: Long get() = advancesPaise + settlementsPaise
     val balanceDuePaise: Long get() = earnedPaise - totalPaidPaise
@@ -591,9 +595,9 @@ class KarkhanaRepository(
         }
     }
 
-    suspend fun deletePayment(payment: PaymentEntity) {
+    suspend fun deletePayment(payment: PaymentEntity, deletePhotoFile: Boolean = true) {
         db.paymentDao().delete(payment)
-        PhotoStore.deletePhoto(context, payment.receiptPhotoPath)
+        if (deletePhotoFile) PhotoStore.deletePhoto(context, payment.receiptPhotoPath)
     }
 
     // --- Site Work Photo Gallery ---
@@ -608,9 +612,9 @@ class KarkhanaRepository(
         )
     }
 
-    suspend fun deleteSitePhoto(photo: SitePhotoEntity) {
+    suspend fun deleteSitePhoto(photo: SitePhotoEntity, deletePhotoFile: Boolean = true) {
         db.sitePhotoDao().delete(photo)
-        PhotoStore.deletePhoto(context, photo.photoPath)
+        if (deletePhotoFile) PhotoStore.deletePhoto(context, photo.photoPath)
     }
 
     // --- Pure calculation helpers ---
@@ -622,10 +626,12 @@ class KarkhanaRepository(
         val siteAtt = if (siteId == null) attendance else attendance.filter { it.siteId == siteId }
         val sitePay = if (siteId == null) payments else payments.filter { it.siteId == siteId }
 
-        val wagesEarned = sumAttendanceWagesPaise(siteAtt)
+        val attWages = sumAttendanceWagesPaise(siteAtt)
         var returnsIn = 0L
         var advances = 0L
         var settlements = 0L
+        var bonus = 0L
+        var deduction = 0L
         var otherExpenses = 0L
 
         for (p in sitePay) {
@@ -633,15 +639,20 @@ class KarkhanaRepository(
                 PaymentCategory.CLIENT_RETURN -> returnsIn += p.amountPaise
                 PaymentCategory.WORKER_ADVANCE -> advances += p.amountPaise
                 PaymentCategory.WAGE_SETTLEMENT -> settlements += p.amountPaise
+                PaymentCategory.WORKER_BONUS -> bonus += p.amountPaise
+                PaymentCategory.WORKER_DEDUCTION -> deduction += p.amountPaise
                 else -> otherExpenses += p.amountPaise
             }
         }
+        val wagesEarned = attWages + bonus - deduction
         return FinancialSummary(
             returnsInPaise = returnsIn,
             wagesEarnedPaise = wagesEarned,
             workerAdvancesPaise = advances,
             workerSettlementsPaise = settlements,
-            otherExpensesPaise = otherExpenses
+            otherExpensesPaise = otherExpenses,
+            workerBonusPaise = bonus,
+            workerDeductionPaise = deduction
         )
     }
 
@@ -667,22 +678,28 @@ class KarkhanaRepository(
                 AttendanceStatus.ABSENT -> aCount++
             }
         }
-        val earned = sumAttendanceWagesPaise(att)
+        val attWages = sumAttendanceWagesPaise(att)
         var adv = 0L
         var set = 0L
+        var bonus = 0L
+        var deduction = 0L
         for (p in pay) {
             when (p.category) {
                 PaymentCategory.WORKER_ADVANCE -> adv += p.amountPaise
                 PaymentCategory.WAGE_SETTLEMENT -> set += p.amountPaise
+                PaymentCategory.WORKER_BONUS -> bonus += p.amountPaise
+                PaymentCategory.WORKER_DEDUCTION -> deduction += p.amountPaise
             }
         }
         return WorkerLedgerSummary(
             presentDays = pCount,
             halfDays = hCount,
             absentDays = aCount,
-            earnedPaise = earned,
+            earnedPaise = attWages + bonus - deduction,
             advancesPaise = adv,
-            settlementsPaise = set
+            settlementsPaise = set,
+            bonusPaise = bonus,
+            deductionPaise = deduction
         )
     }
 }

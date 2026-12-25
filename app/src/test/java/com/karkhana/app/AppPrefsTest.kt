@@ -140,4 +140,42 @@ class AppPrefsTest {
             .commit()
         assertEquals(AppPrefs.DEFAULT_CONSUMABLE_RATES, prefs.getConsumableRates())
     }
+
+    @Test
+    fun sunlightThemePinsOrderAndRecycleBinExpiry() {
+        prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.SUNLIGHT)
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.SUNLIGHT, prefs.getThemeMode())
+
+        prefs.setSiteOrderIds(listOf(3L, 1L, 2L, 1L))
+        assertEquals(listOf(3L, 1L, 2L), prefs.getSiteOrderIds())
+
+        assertTrue(prefs.togglePinnedSite(2L).contains(2L))
+        assertFalse(prefs.togglePinnedSite(2L).contains(2L))
+
+        assertTrue(prefs.togglePinnedPhoto(10L).contains(10L))
+        assertTrue(prefs.setTempWorker(7L, true).contains(7L))
+        assertFalse(prefs.setTempWorker(7L, false).contains(7L))
+
+        val now = 1_800_000_000_000L
+        val oldItem = com.karkhana.app.data.prefs.RecycleBinItem(
+            id = "old",
+            kind = "PAYMENT",
+            title = "Old",
+            subtitle = "Expired",
+            payloadJson = "{}",
+            deletedAtMs = now - (31L * 24L * 60L * 60L * 1000L)
+        )
+        val freshItem = com.karkhana.app.data.prefs.RecycleBinItem(
+            id = "fresh",
+            kind = "SITE_PHOTO",
+            title = "Fresh",
+            subtitle = "Kept",
+            payloadJson = "{}",
+            deletedAtMs = now - (2L * 24L * 60L * 60L * 1000L)
+        )
+        prefs.addRecycleBinItem(oldItem, nowMs = oldItem.deletedAtMs)
+        val after = prefs.addRecycleBinItem(freshItem, nowMs = now)
+        assertEquals(listOf("fresh"), after.map { it.id })
+        assertTrue(prefs.clearRecycleBin().isEmpty())
+    }
 }

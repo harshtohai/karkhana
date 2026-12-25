@@ -139,6 +139,47 @@ private val DarkPalette = KarkhanaPalette(
     selectedChipText = Color(0xFF141414),
 )
 
+private val SunlightPalette = KarkhanaPalette(
+    isDark = false,
+    topBarBg = Color(0xFFFFFFFF),
+    topBarChip = Color(0xFFFFFFFF),
+    topBarSubtitle = Color(0xFF262626),
+    primaryText = Color(0xFF000000),
+    secondaryText = Color(0xFF171717),
+    mutedText = Color(0xFF333333),
+    borderStrong = Color(0xFF000000),
+    borderSubtle = Color(0xFF525252),
+    surfaceBg = Color(0xFFFFFFFF),
+    cardBg = Color(0xFFFFFFFF),
+    subtleBg = Color(0xFFEDEDED),
+    amberFill = Color(0xFFB3E600),
+    amberText = Color(0xFF6B2A00),
+    amberBg = Color(0xFFFDE68A),
+    amberSoft = Color(0xFFFEF3C7),
+    greenText = Color(0xFF005C24),
+    greenBg = Color(0xFFCFFCE0),
+    blueText = Color(0xFF003D99),
+    blueBg = Color(0xFFD6E7FF),
+    redText = Color(0xFF9E1500),
+    redBg = Color(0xFFFFD8D0),
+    grayText = Color(0xFF171717),
+    grayBg = Color(0xFFE5E5E5),
+    heroBg = Color(0xFF000000),
+    heroText = Color(0xFFFFFFFF),
+    heroSubText = Color(0xFFD4D4D4),
+    heroBorder = Color(0xFF000000),
+    heroCellBg = Color(0xFF1F1F1F),
+    lime = Color(0xFFC6F432),
+    onLime = Color(0xFF000000),
+    limeSoft = Color(0xFFE8FA9E),
+    limeText = Color(0xFF2F4A00),
+    vermilion = Color(0xFFD92B00),
+    mint = Color(0xFF008A38),
+    onAmberFill = Color(0xFF000000),
+    selectedChipBg = Color(0xFF000000),
+    selectedChipText = Color(0xFFFFFFFF),
+)
+
 val LocalKarkhanaPalette = staticCompositionLocalOf { LightPalette }
 
 /**
@@ -306,13 +347,45 @@ private fun buildTypography(p: KarkhanaPalette) = Typography(
     )
 )
 
+private val KarkhanaSunlightColorScheme = lightColorScheme(
+    primary = SunlightPalette.lime,
+    onPrimary = SunlightPalette.onLime,
+    primaryContainer = SunlightPalette.limeSoft,
+    onPrimaryContainer = SunlightPalette.primaryText,
+    secondary = SunlightPalette.primaryText,
+    onSecondary = Color.White,
+    secondaryContainer = SunlightPalette.grayBg,
+    onSecondaryContainer = SunlightPalette.primaryText,
+    background = SunlightPalette.surfaceBg,
+    onBackground = SunlightPalette.primaryText,
+    surface = SunlightPalette.cardBg,
+    onSurface = SunlightPalette.primaryText,
+    surfaceVariant = SunlightPalette.grayBg,
+    onSurfaceVariant = SunlightPalette.secondaryText,
+    outline = SunlightPalette.borderStrong,
+    outlineVariant = SunlightPalette.borderSubtle,
+    error = SunlightPalette.redText,
+    onError = Color.White,
+    errorContainer = SunlightPalette.redBg,
+    onErrorContainer = SunlightPalette.redText,
+)
+
 @Composable
 fun KarkhanaTheme(
     isDark: Boolean = false,
+    isSunlight: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val palette = if (isDark) DarkPalette else LightPalette
-    val scheme = if (isDark) KarkhanaDarkColorScheme else KarkhanaLightColorScheme
+    val palette = when {
+        isSunlight -> SunlightPalette
+        isDark -> DarkPalette
+        else -> LightPalette
+    }
+    val scheme = when {
+        isSunlight -> KarkhanaSunlightColorScheme
+        isDark -> KarkhanaDarkColorScheme
+        else -> KarkhanaLightColorScheme
+    }
     CompositionLocalProvider(LocalKarkhanaPalette provides palette) {
         MaterialTheme(
             colorScheme = scheme,

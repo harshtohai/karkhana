@@ -13,13 +13,28 @@ android {
         applicationId = "com.karkhana.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.1.0"
+        versionCode = 9
+        versionName = "2.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
         }
         resourceConfigurations += listOf("en", "hi")
+    }
+
+    signingConfigs {
+        val storePath = System.getenv("RELEASE_STORE_FILE")
+        val storePass = System.getenv("RELEASE_STORE_PASSWORD")
+        val keyAliasEnv = System.getenv("RELEASE_KEY_ALIAS")
+        val keyPass = System.getenv("RELEASE_KEY_PASSWORD")
+        if (!storePath.isNullOrBlank() && !storePass.isNullOrBlank() && !keyAliasEnv.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePass
+                keyAlias = keyAliasEnv
+                keyPassword = keyPass
+            }
+        }
     }
 
     buildTypes {
@@ -30,8 +45,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign with debug key so the release APK can be installed directly for testing
-            signingConfig = signingConfigs.getByName("debug")
+            // Uses private CI release keystore when configured; falls back to debug key otherwise
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false

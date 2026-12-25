@@ -9,17 +9,24 @@
 
 ## Download
 
-- **Direct APK Download (`v2.1.0`, ~1.56 MB):** [karkhana-v2.1.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.1.0/karkhana-v2.1.0.apk)
+- **Direct APK Download (`v2.2.0`):** [karkhana-v2.2.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.0/karkhana-v2.2.0.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `ca90411a2d4097c221c936e0d6d2e009f61f2d048c7cbb7ac0af292e5703d4b3`
-- **Signing note:** `v2.1.0` is signed with a debug key for direct sideload testing.
+- **SHA-256:** *(pending CI release build)*
+- **Signing note:** Uses the repository release keystore when CI secrets are configured (see [docs/release-signing.md](docs/release-signing.md)); otherwise falls back to debug signing for sideload testing.
 
 ---
 
 ## Features
 
+- **Gestures, Quick Menus & Lightbox (`v2.2.0`)**
+  - **Long-press quick menus** on **Site cards** (jump to Workers/Machines/Hisab/Photos, Pin/Unpin, Move Up/Down, Archive/Restore), **Payment rows** (Duplicate for Today / Edit / Delete to Recycle Bin), and **Machine cards** (Move / 4 states / Mark Broken).
+  - **Pin top sites & custom ordering**, **double-tap `₹` profit card** privacy mask (Overall & Site Hisab), **horizontal day scrubber** with haptic ticks on Attendance, **hold `−` / `+` auto-repeat** on consumable steppers, scroll-morphing **Add pill FAB**, and **pinch-to-zoom (`1x–4x`) & swipe `PhotoLightbox`**.
+- **Field Workflows, Sunlight Mode & Recycle Bin (`v2.2.0`)**
+  - **Quick Daily / Badli temp worker entry** with `Temp (N)` filter chip, **smart over-advance warning** (Earned vs Given), and **`WORKER_BONUS` / `WORKER_DEDUCTION`** ledger lines.
+  - **Site Bills photo proof gallery** + `Bills Only` filter and **Pinned Drawings / Measurement photos** in Site Info.
+  - **30-day Recycle Bin** in Settings (1-tap Restore or Empty Bin), **High-Contrast Outdoor Sunlight Mode**, crisp symmetric icons & dual-polarity **`New Site`** pill, **app icon long-press shortcuts** (`Mark Attendance`, `Add Payment`, `Add Work Photo`), and **conditional CI release signing** (`docs/release-signing.md`).
 - **Safe Site Archive (`v2.1.0`)**
   - Archive finished sites from the site **Info** tab (`Archive Site` / `Restore Site`) without losing any history or affecting `Overall` totals.
   - Archived sites move neatly into a collapsible **`Archived (N)`** section on Home and stay searchable via universal search.
@@ -124,6 +131,7 @@ The release APK is written to `app/build/outputs/apk/release/app-release.apk` (*
 - [UI/UX Specification (Outdoor Field Design)](docs/ui-ux-spec.md)
 - [Offline Backup & PDF/PNG Reports](docs/backup-and-reports.md)
 - [Testing, TDD & QA Checklist](docs/testing-and-qa.md)
+- [Release Signing Keystore Setup](docs/release-signing.md)
 - [Agent Instructions (`AGENTS.md`)](AGENTS.md)
 
 ## License

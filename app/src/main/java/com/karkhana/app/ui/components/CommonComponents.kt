@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -517,6 +518,8 @@ fun paymentCategoryLabel(cat: String, s: Strings): String = when (cat) {
     PaymentCategory.CLIENT_RETURN -> s.clientReturn
     PaymentCategory.WORKER_ADVANCE -> s.workerAdvance
     PaymentCategory.WAGE_SETTLEMENT -> s.wageSettlement
+    PaymentCategory.WORKER_BONUS -> s.workerBonus
+    PaymentCategory.WORKER_DEDUCTION -> s.workerDeduction
     PaymentCategory.MATERIAL -> s.materialConsumable
     PaymentCategory.TRANSPORT -> s.transport
     PaymentCategory.FOOD_MISC -> s.foodMisc
@@ -532,10 +535,12 @@ fun paymentModeLabel(mode: String, s: Strings): String = when (mode) {
     else -> mode
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun KarkhanaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     contentPadding: Dp = 16.dp,
     bgColor: Color = KarkhanaColors.CardWhite,
     borderColor: Color = KarkhanaColors.Slate200,
@@ -543,7 +548,43 @@ fun KarkhanaCard(
 ) {
     val animBg by animateColorAsState(bgColor, Motion.quickTween(), label = "cardBg")
     val animBorder by animateColorAsState(borderColor, Motion.quickTween(), label = "cardBorder")
-    if (onClick != null) {
+    if (onClick != null && onLongClick != null) {
+        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.98f else 1f,
+            animationSpec = Motion.SnapSpring,
+            label = "cardScaleLong"
+        )
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(24.dp))
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                    onLongClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                ),
+            shape = RoundedCornerShape(24.dp),
+            color = animBg,
+            border = BorderStroke(1.dp, animBorder),
+            shadowElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(contentPadding),
+                content = content
+            )
+        }
+    } else if (onClick != null) {
         val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         val scale by animateFloatAsState(

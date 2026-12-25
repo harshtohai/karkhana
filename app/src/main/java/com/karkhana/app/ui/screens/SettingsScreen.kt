@@ -2,17 +2,21 @@ package com.karkhana.app.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.karkhana.app.data.db.KarkhanaDatabase
 import com.karkhana.app.ui.components.*
@@ -110,32 +114,42 @@ fun SettingsScreen(
                 }
             }
 
-            // Theme / Dark Mode Toggle
+            // Theme / Dark / Sunlight Mode Toggle
             item {
                 KarkhanaCard {
                     Text(s.themeTitle, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    val rows = listOf(
                         listOf(
                             com.karkhana.app.data.prefs.AppThemeMode.LIGHT to s.themeLight,
-                            com.karkhana.app.data.prefs.AppThemeMode.DARK to s.themeDark,
+                            com.karkhana.app.data.prefs.AppThemeMode.DARK to s.themeDark
+                        ),
+                        listOf(
+                            com.karkhana.app.data.prefs.AppThemeMode.SUNLIGHT to s.sunlightMode,
                             com.karkhana.app.data.prefs.AppThemeMode.SYSTEM to s.themeSystem
-                        ).forEach { (mode, label) ->
-                            val selected = state.themeMode == mode
-                            FilterChip(
-                                selected = selected,
-                                onClick = { vm.setThemeMode(mode) },
-                                leadingIcon = if (selected) {
-                                    { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
-                                } else null,
-                                label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = KarkhanaColors.SelectedChipBg,
-                                    selectedLabelColor = KarkhanaColors.SelectedChipText,
-                                    selectedLeadingIconColor = KarkhanaColors.SelectedChipText
-                                ),
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                            )
+                        )
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rows.forEach { rowModes ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                rowModes.forEach { (mode, label) ->
+                                    val selected = state.themeMode == mode
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { vm.setThemeMode(mode) },
+                                        leadingIcon = if (selected) {
+                                            { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = KarkhanaColors.SelectedChipBg,
+                                            selectedLabelColor = KarkhanaColors.SelectedChipText,
+                                            selectedLeadingIconColor = KarkhanaColors.SelectedChipText
+                                        ),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -380,6 +394,64 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text(s.addRateItem, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            // 30-Day Recycle Bin (Deleted Payments & Photos)
+            item {
+                KarkhanaCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${s.recycleBin} (${state.recycleBinItems.size})", style = MaterialTheme.typography.titleMedium)
+                            Text(s.recycleBinHint, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                        }
+                        if (state.recycleBinItems.isNotEmpty()) {
+                            TextButton(onClick = { vm.clearRecycleBin() }) {
+                                Text(s.emptyBin, color = KarkhanaColors.Red700)
+                            }
+                        }
+                    }
+                    if (state.recycleBinItems.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(s.recycleBinEmpty, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Slate600)
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.recycleBinItems.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(KarkhanaColors.SubtleBg)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.subtitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            vm.restoreRecycleItem(
+                                                item,
+                                                onDone = { scope.launch { snackbar.showSnackbar("${s.restoreItem} ✓") } },
+                                                onError = { scope.launch { snackbar.showSnackbar(s.actionFailed) } }
+                                            )
+                                        },
+                                        modifier = Modifier.heightIn(min = 42.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) {
+                                        Text(s.restoreItem, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

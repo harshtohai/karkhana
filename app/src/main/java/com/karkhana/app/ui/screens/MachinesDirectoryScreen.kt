@@ -104,51 +104,83 @@ fun MachinesDirectoryScreen(
                 } else {
                     items(filtered, key = { it.id }) { m ->
                         val (label, fg, bg) = machineStateStyle(m.state, s)
-                        KarkhanaCard(onClick = { onOpenMachine(m.id) }) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        var showMachineMenu by remember { mutableStateOf(false) }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            KarkhanaCard(
+                                onClick = { onOpenMachine(m.id) },
+                                onLongClick = { showMachineMenu = true }
                             ) {
-                                LocalPhotoImage(
-                                    photoPath = m.photoPath,
-                                    fallbackIcon = AppIcons.Wrench,
-                                    modifier = Modifier.size(62.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        m.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    LocalPhotoImage(
+                                        photoPath = m.photoPath,
+                                        fallbackIcon = AppIcons.Wrench,
+                                        modifier = Modifier.size(62.dp)
                                     )
-                                    Text(
-                                        listOf(m.typeTag, m.serialNo).filter { it.isNotBlank() }.joinToString(" • "),
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        StatusPill(label, fg, bg)
-                                        val clickableSite = onOpenSite != null
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            state.siteName(m.currentSiteId, s),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
-                                            fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
+                                            m.name,
+                                            style = MaterialTheme.typography.titleMedium,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .weight(1f, fill = false)
-                                                .let { if (clickableSite) it.clickable { onOpenSite?.invoke(m.currentSiteId) } else it }
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Text(
+                                            listOf(m.typeTag, m.serialNo).filter { it.isNotBlank() }.joinToString(" • "),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            StatusPill(label, fg, bg)
+                                            val clickableSite = onOpenSite != null
+                                            Text(
+                                                state.siteName(m.currentSiteId, s),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
+                                                fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .let { if (clickableSite) it.clickable { onOpenSite?.invoke(m.currentSiteId) } else it }
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { moveTargetId = m.id },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) {
+                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(18.dp))
                                     }
                                 }
-                                OutlinedButton(
-                                    onClick = { moveTargetId = m.id },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp)
-                                ) {
-                                    Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(18.dp))
+                            }
+                            DropdownMenu(
+                                expanded = showMachineMenu,
+                                onDismissRequest = { showMachineMenu = false },
+                                containerColor = KarkhanaColors.CardWhite
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(s.moveMachine) },
+                                    leadingIcon = { Icon(AppIcons.Swap, null, modifier = Modifier.size(18.dp)) },
+                                    onClick = { showMachineMenu = false; moveTargetId = m.id }
+                                )
+                                HorizontalDivider(color = KarkhanaColors.Slate200)
+                                MachineState.ALL.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (st == MachineState.OUT_OF_ORDER) s.flagBroken else machineStateLabel(st, s),
+                                                color = if (st == MachineState.OUT_OF_ORDER) KarkhanaColors.Red700 else KarkhanaColors.Slate900
+                                            )
+                                        },
+                                        onClick = {
+                                            showMachineMenu = false
+                                            vm.updateMachineStateQuick(m, st)
+                                        }
+                                    )
                                 }
                             }
                         }

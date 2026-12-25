@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Karkhana</string>
+    <string name="shortcut_attendance">Mark Attendance</string>
+    <string name="shortcut_payment">Add Payment</string>
+    <string name="shortcut_photo">Add Work Photo</string>
 </resources>

@@ -36,7 +36,12 @@ private object Routes {
 }
 
 @Composable
-fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean = false) {
+fun KarkhanaRoot(
+    vm: KarkhanaViewModel,
+    state: KarkhanaUiState,
+    isDark: Boolean = false,
+    initialShortcut: String? = null
+) {
     val navController = rememberNavController()
 
     fun navigateSingle(route: String) {
@@ -53,6 +58,19 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
     var showAddMachine by rememberSaveable { mutableStateOf(false) }
     var showAddPayment by rememberSaveable { mutableStateOf(false) }
     var moveMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var shortcutHandled by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(state.isLoaded, initialShortcut) {
+        if (!shortcutHandled && state.isLoaded && !initialShortcut.isNullOrBlank()) {
+            shortcutHandled = true
+            val firstSite = state.orderedVisibleRealSites.firstOrNull() ?: state.realSites.firstOrNull()
+            when (initialShortcut) {
+                "attendance" -> if (firstSite != null) navigateSingle(Routes.site(firstSite.id, 0))
+                "payment" -> showAddPayment = true
+                "photo" -> if (firstSite != null) navigateSingle(Routes.site(firstSite.id, 3))
+            }
+        }
+    }
 
     androidx.compose.foundation.layout.Box(
         modifier = androidx.compose.ui.Modifier

@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">कारखाना</string>
+    <string name="shortcut_attendance">हाज़िरी लगाएँ</string>
+    <string name="shortcut_payment">पेमेंट जोड़ें</string>
+    <string name="shortcut_photo">काम की फ़ोटो</string>
 </resources>

@@ -48,6 +48,7 @@ import com.karkhana.app.ui.theme.AnimatedMoneyText
 import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.ui.theme.Motion
 import com.karkhana.app.ui.theme.bentoPress
+import com.karkhana.app.ui.theme.doubleTapAction
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 
@@ -69,9 +70,10 @@ fun HomeScreen(
     val s = LocalStrings.current
     val today = DateUtil.todayIso()
     val realSites = state.realSites
-    val visibleSites = state.visibleRealSites
+    val visibleSites = state.orderedVisibleRealSites
     val archivedSites = state.archivedRealSites
     var showArchived by rememberSaveable { mutableStateOf(false) }
+    var hideMoney by rememberSaveable { mutableStateOf(false) }
     var homeTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Home (Sites), 1 = Overall
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
@@ -200,13 +202,15 @@ fun HomeScreen(
                             contentDescription = s.toggleThemeDesc,
                             tint = KarkhanaColors.Slate900,
                             modifier = Modifier
-                                .size(17.dp)
+                                .size(18.dp)
                                 .graphicsLayer { rotationZ = themeIconRot }
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+                            .height(48.dp)
+                            .widthIn(min = 44.dp)
+                            .padding(horizontal = 2.dp)
                             .semantics {
                                 role = Role.Button
                                 contentDescription = s.toggleLangDesc
@@ -217,22 +221,28 @@ fun HomeScreen(
                         Surface(
                             color = animCardBg,
                             shape = CircleShape,
-                            border = BorderStroke(1.dp, KarkhanaColors.Slate200)
+                            border = BorderStroke(1.dp, KarkhanaColors.Slate200),
+                            modifier = Modifier.height(38.dp).widthIn(min = 40.dp)
                         ) {
-                            Text(
-                                text = if (state.lang == AppLang.EN) "हिं" else "EN",
-                                color = KarkhanaColors.Slate900,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = if (state.lang == AppLang.EN) "हिं" else "EN",
+                                    color = KarkhanaColors.Slate900,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                     HeaderIconCircle(
                         onClick = onOpenSettings,
                         contentDescription = s.settings
                     ) {
-                        Icon(AppIcons.Settings, s.settings, tint = KarkhanaColors.Slate900, modifier = Modifier.size(17.dp))
+                        Icon(AppIcons.Settings, s.settings, tint = KarkhanaColors.Slate900, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -291,20 +301,37 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val maskAmt: (String) -> String = { if (hideMoney) "₹•••••" else it }
                 item {
-                    KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder, contentPadding = 18.dp) {
-                        Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText)
+                    KarkhanaCard(
+                        modifier = Modifier.doubleTapAction { hideMoney = !hideMoney },
+                        bgColor = KarkhanaColors.HeroBg,
+                        borderColor = KarkhanaColors.HeroBorder,
+                        contentPadding = 18.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText)
+                            Text(
+                                text = if (hideMoney) s.privacyHiddenHint else s.doubleTapToHide,
+                                fontSize = 11.sp,
+                                color = if (hideMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         AnimatedMoneyText(
-                            text = MoneyUtil.formatPaise(allFin.profitLossPaise, true),
-                            color = if (allFin.profitLossPaise >= 0) KarkhanaColors.Lime else KarkhanaColors.Vermilion,
+                            text = maskAmt(MoneyUtil.formatPaise(allFin.profitLossPaise, true)),
+                            color = if (hideMoney) KarkhanaColors.HeroSubText else if (allFin.profitLossPaise >= 0) KarkhanaColors.Lime else KarkhanaColors.Vermilion,
                             fontSizeSp = 32,
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(Modifier.height(14.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HeroSubMetric(s.paymentReceived, MoneyUtil.formatPaise(allFin.returnsInPaise), Color(0xFF4ADE80), Modifier.weight(1f))
-                            HeroSubMetric(s.totalSiteCost, MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), Color(0xFFF5F5F5), Modifier.weight(1f))
+                            HeroSubMetric(s.paymentReceived, maskAmt(MoneyUtil.formatPaise(allFin.returnsInPaise)), Color(0xFF4ADE80), Modifier.weight(1f))
+                            HeroSubMetric(s.totalSiteCost, maskAmt(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise)), Color(0xFFF5F5F5), Modifier.weight(1f))
                         }
                     }
                 }
@@ -312,27 +339,27 @@ fun HomeScreen(
                     KarkhanaCard(contentPadding = 16.dp) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("1. ${s.spentOnWorkers}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.wagesEarnedPaise), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(maskAmt(MoneyUtil.formatPaise(allFin.wagesEarnedPaise)), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
-                            "${s.paidLabel}: ${MoneyUtil.formatPaise(allFin.workerPaidPaise)}  •  ${s.stillToGive}: ${MoneyUtil.formatPaise(allFin.workerPendingDuePaise)}",
+                            "${s.paidLabel}: ${maskAmt(MoneyUtil.formatPaise(allFin.workerPaidPaise))}  •  ${s.stillToGive}: ${maskAmt(MoneyUtil.formatPaise(allFin.workerPendingDuePaise))}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (allFin.workerPendingDuePaise > 0) KarkhanaColors.Amber700 else KarkhanaColors.Slate600,
                             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("2. ${s.spentOnMaterialMachines}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.otherExpensesPaise), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(maskAmt(MoneyUtil.formatPaise(allFin.otherExpensesPaise)), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                         HorizontalDivider(Modifier.padding(vertical = 10.dp), color = KarkhanaColors.Slate200)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("= ${s.totalSiteCost}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), color = KarkhanaColors.Red700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(maskAmt(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise)), color = KarkhanaColors.Red700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(s.paymentReceived, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.returnsInPaise), color = KarkhanaColors.Green700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(maskAmt(MoneyUtil.formatPaise(allFin.returnsInPaise)), color = KarkhanaColors.Green700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -353,7 +380,7 @@ fun HomeScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(site.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${s.paymentReceived}: ${MoneyUtil.formatPaise(fin.returnsInPaise)} • ${s.totalSiteCost}: ${MoneyUtil.formatPaise(fin.totalCommittedSpentPaise)}",
+                                        "${s.paymentReceived}: ${maskAmt(MoneyUtil.formatPaise(fin.returnsInPaise))} • ${s.totalSiteCost}: ${maskAmt(MoneyUtil.formatPaise(fin.totalCommittedSpentPaise))}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = KarkhanaColors.Slate600,
                                         maxLines = 1,
@@ -362,8 +389,8 @@ fun HomeScreen(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 TabularMoneyText(
-                                    MoneyUtil.formatPaise(fin.profitLossPaise, true),
-                                    color = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700,
+                                    maskAmt(MoneyUtil.formatPaise(fin.profitLossPaise, true)),
+                                    color = if (hideMoney) KarkhanaColors.Slate600 else if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700,
                                     fontSizeSp = 15,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -393,7 +420,7 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp)) },
+                        leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(20.dp)) },
                         trailingIcon = {
                             AnimatedVisibility(
                                 visible = query.isNotEmpty(),
@@ -401,12 +428,12 @@ fun HomeScreen(
                                 exit = fadeOut(Motion.quickTween()) + scaleOut(Motion.quickTween())
                             ) {
                                 IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                                    Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
+                                    Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp))
                                 }
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = KarkhanaColors.CardWhite,
                             unfocusedContainerColor = KarkhanaColors.CardWhite,
@@ -463,21 +490,50 @@ fun HomeScreen(
                                     color = KarkhanaColors.Slate600
                                 )
                             }
-                            Surface(
-                                color = KarkhanaColors.Lime,
-                                shape = RoundedCornerShape(10.dp),
+                            val ctaBg = if (isDark) KarkhanaColors.Lime else Color(0xFF141414)
+                            val ctaFg = if (isDark) KarkhanaColors.OnLime else Color(0xFFF5F5F5)
+                            val ctaDotBg = if (isDark) Color(0xFF141414) else KarkhanaColors.Lime
+                            val ctaDotFg = if (isDark) KarkhanaColors.Lime else Color(0xFF141414)
+                            Box(
                                 modifier = Modifier
-                                    .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onAddSite)
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = s.addSite
+                                    }
+                                    .bentoPress(0.94f, onClick = onAddSite),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                Surface(
+                                    color = ctaBg,
+                                    shape = CircleShape,
+                                    shadowElevation = if (isDark) 0.dp else 2.dp
                                 ) {
-                                    Icon(AppIcons.Add, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(15.dp))
-                                    Text(s.addSite, color = KarkhanaColors.OnLime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .padding(start = 8.dp, end = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(ctaDotBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(AppIcons.Add, null, tint = ctaDotFg, modifier = Modifier.size(14.dp))
+                                        }
+                                        Text(
+                                            s.addSite,
+                                            color = ctaFg,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.1).sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -488,32 +544,43 @@ fun HomeScreen(
                     } else {
                         items(visibleSites, key = { it.id }) { site ->
                             val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
+                            val idx = visibleSites.indexOfFirst { it.id == site.id }
                             SiteActivityCard(
                                 site = site,
                                 workerCount = state.workers.count { it.currentSiteId == site.id },
                                 machineCount = state.machines.count { it.currentSiteId == site.id },
                                 photoCount = state.sitePhotos.count { it.siteId == site.id },
                                 fin = fin,
+                                isPinned = site.id in state.pinnedSiteIds,
                                 onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                                 onOpenMachines = { onOpenSiteTab(site.id, 1) },
                                 onOpenMoney = { onOpenSiteTab(site.id, 2) },
-                                onOpenPhotos = { onOpenSiteTab(site.id, 3) }
+                                onOpenPhotos = { onOpenSiteTab(site.id, 3) },
+                                onArchiveToggle = { vm.setSiteArchived(site, archived = true) },
+                                onTogglePin = { vm.togglePinSite(site.id) },
+                                onMoveUp = if (idx > 0) ({ vm.moveSiteInOrder(site.id, -1) }) else null,
+                                onMoveDown = if (idx in 0 until visibleSites.lastIndex) ({ vm.moveSiteInOrder(site.id, 1) }) else null
                             )
                         }
                         if (archivedSites.isNotEmpty()) {
                             item {
+                                val archRot by animateFloatAsState(
+                                    targetValue = if (showArchived) 90f else 0f,
+                                    animationSpec = Motion.SettleSpring,
+                                    label = "archChevRot"
+                                )
                                 Surface(
                                     color = KarkhanaColors.SubtleBg,
                                     shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(1.dp, KarkhanaColors.Slate200),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 44.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable { showArchived = !showArchived }
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -529,11 +596,11 @@ fun HomeScreen(
                                             )
                                         }
                                         Icon(
-                                            if (showArchived) AppIcons.ChevronLeft else AppIcons.ChevronRight,
+                                            AppIcons.ChevronRight,
                                             contentDescription = null,
                                             tint = KarkhanaColors.Slate600,
                                             modifier = Modifier.size(18.dp).graphicsLayer {
-                                                rotationZ = if (showArchived) 90f else 0f
+                                                rotationZ = archRot
                                             }
                                         )
                                     }
@@ -551,7 +618,8 @@ fun HomeScreen(
                                         onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                                         onOpenMachines = { onOpenSiteTab(site.id, 1) },
                                         onOpenMoney = { onOpenSiteTab(site.id, 2) },
-                                        onOpenPhotos = { onOpenSiteTab(site.id, 3) }
+                                        onOpenPhotos = { onOpenSiteTab(site.id, 3) },
+                                        onArchiveToggle = { vm.setSiteArchived(site, archived = false) }
                                     )
                                 }
                             }
@@ -740,10 +808,10 @@ private fun HeaderIconCircle(
     contentDescription: String,
     content: @Composable () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .background(KarkhanaColors.CardWhite)
                 .border(1.dp, KarkhanaColors.Slate200, CircleShape),
@@ -838,10 +906,15 @@ private fun SiteActivityCard(
     machineCount: Int,
     photoCount: Int,
     fin: com.karkhana.app.data.repository.FinancialSummary,
+    isPinned: Boolean = false,
     onOpenAttendance: () -> Unit,
     onOpenMachines: () -> Unit,
     onOpenMoney: () -> Unit,
-    onOpenPhotos: () -> Unit
+    onOpenPhotos: () -> Unit,
+    onArchiveToggle: (() -> Unit)? = null,
+    onTogglePin: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val (stLabel, stFg, stBg) = siteStatusStyle(site.status, s)
@@ -850,8 +923,14 @@ private fun SiteActivityCard(
         site.workType.ifBlank { null },
         if (days == 0) s.dayOne else "${s.startedLabel} ${DateUtil.formatShortDateFromMs(site.createdAt)} (${days}d)"
     ).joinToString(" • ")
+    var showQuickMenu by remember { mutableStateOf(false) }
 
-    KarkhanaCard(onClick = onOpenAttendance, contentPadding = 16.dp) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        KarkhanaCard(
+            onClick = onOpenAttendance,
+            onLongClick = { showQuickMenu = true },
+            contentPadding = 16.dp
+        ) {
         // Card Header Row
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -895,7 +974,12 @@ private fun SiteActivityCard(
                     )
                 }
             }
-            StatusPill(stLabel, stFg, stBg)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (isPinned) {
+                    StatusPill(s.pinnedBadge, KarkhanaColors.OnLime, KarkhanaColors.Lime)
+                }
+                StatusPill(stLabel, stFg, stBg)
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -995,6 +1079,66 @@ private fun SiteActivityCard(
                         Text("$photoCount", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900)
                     }
                 }
+            }
+        }
+        }
+        DropdownMenu(
+            expanded = showQuickMenu,
+            onDismissRequest = { showQuickMenu = false },
+            containerColor = KarkhanaColors.CardWhite
+        ) {
+            DropdownMenuItem(
+                text = { Text(s.workers) },
+                leadingIcon = { Icon(AppIcons.Workers, null, modifier = Modifier.size(18.dp)) },
+                onClick = { showQuickMenu = false; onOpenAttendance() }
+            )
+            DropdownMenuItem(
+                text = { Text(s.machines) },
+                leadingIcon = { Icon(AppIcons.Wrench, null, modifier = Modifier.size(18.dp)) },
+                onClick = { showQuickMenu = false; onOpenMachines() }
+            )
+            DropdownMenuItem(
+                text = { Text(s.hisab) },
+                leadingIcon = { Icon(AppIcons.Rupee, null, modifier = Modifier.size(18.dp)) },
+                onClick = { showQuickMenu = false; onOpenMoney() }
+            )
+            DropdownMenuItem(
+                text = { Text(s.workPhotos) },
+                leadingIcon = { Icon(AppIcons.Gallery, null, modifier = Modifier.size(18.dp)) },
+                onClick = { showQuickMenu = false; onOpenPhotos() }
+            )
+            if (onTogglePin != null || onMoveUp != null || onMoveDown != null) {
+                HorizontalDivider(color = KarkhanaColors.Slate200)
+                if (onTogglePin != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (isPinned) s.unpinSite else s.pinSite) },
+                        leadingIcon = { Icon(AppIcons.Check, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { showQuickMenu = false; onTogglePin() }
+                    )
+                }
+                if (onMoveUp != null) {
+                    DropdownMenuItem(
+                        text = { Text(s.moveUp) },
+                        leadingIcon = { Icon(AppIcons.ArrowUpRight, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { showQuickMenu = false; onMoveUp() }
+                    )
+                }
+                if (onMoveDown != null) {
+                    DropdownMenuItem(
+                        text = { Text(s.moveDown) },
+                        leadingIcon = { Icon(AppIcons.ArrowDownLeft, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { showQuickMenu = false; onMoveDown() }
+                    )
+                }
+            }
+            if (onArchiveToggle != null) {
+                HorizontalDivider(color = KarkhanaColors.Slate200)
+                val isArch = site.status == com.karkhana.app.data.db.SiteStatus.ARCHIVED
+                DropdownMenuItem(
+                    text = { Text(if (isArch) s.restoreSite else s.archiveSite) },
+                    leadingIcon = { Icon(AppIcons.Box, null, modifier = Modifier.size(18.dp)) },
+                    onClick = { showQuickMenu = false; onArchiveToggle() }
+                )
             }
         }
     }

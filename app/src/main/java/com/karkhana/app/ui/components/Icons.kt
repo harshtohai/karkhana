@@ -188,9 +188,45 @@ object AppIcons {
 
     val Settings: ImageVector by lazy {
         icon("Settings") {
-            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-                moveTo(12f, 15.2f); arcTo(3.2f, 3.2f, 0f, true, true, 11.99f, 15.2f)
-                moveTo(12f, 3f); lineTo(19.6f, 7.4f); lineTo(19.6f, 16.6f); lineTo(12f, 21f); lineTo(4.4f, 16.6f); lineTo(4.4f, 7.4f); close()
+            // Symmetric rounded 8-tooth precision gear + closed circular core
+            path(stroke = stroke, strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 15.1f)
+                arcTo(3.1f, 3.1f, 0f, true, true, 12f, 8.9f)
+                arcTo(3.1f, 3.1f, 0f, true, true, 12f, 15.1f)
+                close()
+                moveTo(18.66f, 10.21f)
+                lineTo(21.31f, 10.11f)
+                lineTo(21.31f, 13.89f)
+                lineTo(18.66f, 13.79f)
+                lineTo(17.98f, 15.45f)
+                lineTo(19.92f, 17.24f)
+                lineTo(17.24f, 19.92f)
+                lineTo(15.45f, 17.98f)
+                lineTo(13.79f, 18.66f)
+                lineTo(13.89f, 21.31f)
+                lineTo(10.11f, 21.31f)
+                lineTo(10.21f, 18.66f)
+                lineTo(8.55f, 17.98f)
+                lineTo(6.76f, 19.92f)
+                lineTo(4.08f, 17.24f)
+                lineTo(6.02f, 15.45f)
+                lineTo(5.34f, 13.79f)
+                lineTo(2.69f, 13.89f)
+                lineTo(2.69f, 10.11f)
+                lineTo(5.34f, 10.21f)
+                lineTo(6.02f, 8.55f)
+                lineTo(4.08f, 6.76f)
+                lineTo(6.76f, 4.08f)
+                lineTo(8.55f, 6.02f)
+                lineTo(10.21f, 5.34f)
+                lineTo(10.11f, 2.69f)
+                lineTo(13.89f, 2.69f)
+                lineTo(13.79f, 5.34f)
+                lineTo(15.45f, 6.02f)
+                lineTo(17.24f, 4.08f)
+                lineTo(19.92f, 6.76f)
+                lineTo(17.98f, 8.55f)
+                close()
             }
         }
     }
@@ -294,8 +330,14 @@ object AppIcons {
     val Search: ImageVector by lazy {
         icon("Search") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-                moveTo(11f, 18f); arcTo(7f, 7f, 0f, true, true, 10.99f, 18f)
-                moveTo(16.2f, 16.2f); lineTo(20.5f, 20.5f)
+                // Closed circle centered at (11, 11) with radius 6.5 (no seam)
+                moveTo(11f, 4.5f)
+                arcTo(6.5f, 6.5f, 0f, true, true, 11f, 17.5f)
+                arcTo(6.5f, 6.5f, 0f, true, true, 11f, 4.5f)
+                close()
+                // Handle starting right on the circumference (11 + 6.5*0.707 = 15.6)
+                moveTo(15.6f, 15.6f)
+                lineTo(20.2f, 20.2f)
             }
         }
     }
@@ -303,9 +345,12 @@ object AppIcons {
     val Info: ImageVector by lazy {
         icon("Info") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
-                moveTo(12f, 21f); arcTo(9f, 9f, 0f, true, true, 11.99f, 21f)
+                moveTo(12f, 3f)
+                arcTo(9f, 9f, 0f, true, true, 12f, 21f)
+                arcTo(9f, 9f, 0f, true, true, 12f, 3f)
+                close()
                 moveTo(12f, 11f); lineTo(12f, 16f)
-                moveTo(12f, 8f); lineTo(12f, 8.2f)
+                moveTo(12f, 7.8f); lineTo(12f, 8f)
             }
         }
     }
@@ -313,15 +358,18 @@ object AppIcons {
     val Sun: ImageVector by lazy {
         icon("Sun") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
-                moveTo(12f, 16f); arcTo(4f, 4f, 0f, true, true, 11.99f, 16f)
-                moveTo(12f, 2f); lineTo(12f, 4.5f)
-                moveTo(12f, 19.5f); lineTo(12f, 22f)
-                moveTo(2f, 12f); lineTo(4.5f, 12f)
-                moveTo(19.5f, 12f); lineTo(22f, 12f)
-                moveTo(4.9f, 4.9f); lineTo(6.7f, 6.7f)
-                moveTo(17.3f, 17.3f); lineTo(19.1f, 19.1f)
-                moveTo(19.1f, 4.9f); lineTo(17.3f, 6.7f)
-                moveTo(6.7f, 17.3f); lineTo(4.9f, 19.1f)
+                moveTo(12f, 8f)
+                arcTo(4f, 4f, 0f, true, true, 12f, 16f)
+                arcTo(4f, 4f, 0f, true, true, 12f, 8f)
+                close()
+                moveTo(12f, 2.2f); lineTo(12f, 4.5f)
+                moveTo(12f, 19.5f); lineTo(12f, 21.8f)
+                moveTo(2.2f, 12f); lineTo(4.5f, 12f)
+                moveTo(19.5f, 12f); lineTo(21.8f, 12f)
+                moveTo(5.1f, 5.1f); lineTo(6.7f, 6.7f)
+                moveTo(17.3f, 17.3f); lineTo(18.9f, 18.9f)
+                moveTo(18.9f, 5.1f); lineTo(17.3f, 6.7f)
+                moveTo(6.7f, 17.3f); lineTo(5.1f, 18.9f)
             }
         }
     }

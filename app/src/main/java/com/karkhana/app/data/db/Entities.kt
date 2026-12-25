@@ -36,6 +36,8 @@ object PaymentCategory {
     const val CLIENT_RETURN = "CLIENT_RETURN"
     const val WORKER_ADVANCE = "WORKER_ADVANCE"
     const val WAGE_SETTLEMENT = "WAGE_SETTLEMENT"
+    const val WORKER_BONUS = "WORKER_BONUS"
+    const val WORKER_DEDUCTION = "WORKER_DEDUCTION"
     const val MATERIAL = "MATERIAL"
     const val TRANSPORT = "TRANSPORT"
     const val FOOD_MISC = "FOOD_MISC"
@@ -45,6 +47,8 @@ object PaymentCategory {
         CLIENT_RETURN,
         WORKER_ADVANCE,
         WAGE_SETTLEMENT,
+        WORKER_BONUS,
+        WORKER_DEDUCTION,
         MATERIAL,
         TRANSPORT,
         FOOD_MISC,
@@ -52,10 +56,13 @@ object PaymentCategory {
     )
 
     fun directionFor(category: String): String =
-        if (category == CLIENT_RETURN) PaymentDirection.IN else PaymentDirection.OUT
+        if (category == CLIENT_RETURN || category == WORKER_DEDUCTION) PaymentDirection.IN else PaymentDirection.OUT
 
     fun isWorkerPayment(category: String): Boolean =
-        category == WORKER_ADVANCE || category == WAGE_SETTLEMENT
+        category == WORKER_ADVANCE ||
+            category == WAGE_SETTLEMENT ||
+            category == WORKER_BONUS ||
+            category == WORKER_DEDUCTION
 }
 
 object PaymentMode {

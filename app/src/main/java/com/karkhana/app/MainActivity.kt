@@ -36,30 +36,36 @@ class MainActivity : ComponentActivity() {
             val vm: KarkhanaViewModel = viewModel()
             val state by vm.uiState.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
+            val isSunlight = state.themeMode == AppThemeMode.SUNLIGHT
             val isDark = when (state.themeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
+                AppThemeMode.SUNLIGHT -> false
                 AppThemeMode.SYSTEM -> systemDark
             }
+            val shortcutAction = intent?.getStringExtra("karkhana_shortcut")
 
-            LaunchedEffect(isDark) {
-                window.decorView.setBackgroundColor(
-                    if (isDark) Color.parseColor("#0E0E0E") else Color.parseColor("#F1F1F1")
-                )
+            LaunchedEffect(isDark, isSunlight) {
+                val bgHex = when {
+                    isSunlight -> "#FFFFFF"
+                    isDark -> "#0E0E0E"
+                    else -> "#F1F1F1"
+                }
+                window.decorView.setBackgroundColor(Color.parseColor(bgHex))
                 enableEdgeToEdge(
                     statusBarStyle = if (isDark) {
-                        SystemBarStyle.dark(Color.parseColor("#0E0E0E"))
+                        SystemBarStyle.dark(Color.parseColor(bgHex))
                     } else {
                         SystemBarStyle.light(
-                            Color.parseColor("#F1F1F1"),
+                            Color.parseColor(bgHex),
                             Color.parseColor("#0E0E0E")
                         )
                     },
                     navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(Color.parseColor("#0E0E0E"))
+                        SystemBarStyle.dark(Color.parseColor(bgHex))
                     } else {
                         SystemBarStyle.light(
-                            Color.parseColor("#F1F1F1"),
+                            Color.parseColor(bgHex),
                             Color.parseColor("#0E0E0E")
                         )
                     }
@@ -67,8 +73,13 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalStrings provides stringsFor(state.lang)) {
-                KarkhanaTheme(isDark = isDark) {
-                    KarkhanaRoot(vm = vm, state = state, isDark = isDark)
+                KarkhanaTheme(isDark = isDark, isSunlight = isSunlight) {
+                    KarkhanaRoot(
+                        vm = vm,
+                        state = state,
+                        isDark = isDark,
+                        initialShortcut = shortcutAction
+                    )
                 }
             }
         }

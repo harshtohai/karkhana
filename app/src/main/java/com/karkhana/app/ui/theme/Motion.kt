@@ -12,19 +12,30 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Karkhana V2 "Forged Snap" motion tokens.
@@ -84,6 +95,55 @@ fun Modifier.bentoPress(
             indication = androidx.compose.material3.ripple(),
             onClick = onClick
         )
+}
+
+/**
+ * Fires [onStep] immediately on tap and repeats smoothly while held down,
+ * emitting a light haptic tick on every step.
+ */
+fun Modifier.holdRepeat(
+    enabled: Boolean = true,
+    initialDelayMs: Long = 280L,
+    repeatIntervalMs: Long = 85L,
+    onStep: () -> Unit
+): Modifier = composed {
+    if (!enabled) return@composed this
+    val currentOnStep by rememberUpdatedState(onStep)
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    this.pointerInput(enabled) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            currentOnStep()
+            val repeatJob = scope.launch {
+                delay(initialDelayMs)
+                while (true) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    currentOnStep()
+                    delay(repeatIntervalMs)
+                }
+            }
+            waitForUpOrCancellation()
+            repeatJob.cancel()
+        }
+    }
+}
+
+/**
+ * Detects double-tap with a crisp haptic confirmation.
+ */
+fun Modifier.doubleTapAction(onDoubleTap: () -> Unit): Modifier = composed {
+    val currentCallback by rememberUpdatedState(onDoubleTap)
+    val haptic = LocalHapticFeedback.current
+    this.pointerInput(Unit) {
+        detectTapGestures(
+            onDoubleTap = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentCallback()
+            }
+        )
+    }
 }
 
 /**

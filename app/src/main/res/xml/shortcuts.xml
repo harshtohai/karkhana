@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="25">
+    <shortcut
+        android:shortcutId="attendance"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_attendance"
+        android:shortcutLongLabel="@string/shortcut_attendance">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.karkhana.app"
+            android:targetClass="com.karkhana.app.MainActivity">
+            <extra android:name="karkhana_shortcut" android:value="attendance" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="payment"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_payment"
+        android:shortcutLongLabel="@string/shortcut_payment">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.karkhana.app"
+            android:targetClass="com.karkhana.app.MainActivity">
+            <extra android:name="karkhana_shortcut" android:value="payment" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="photo"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_photo"
+        android:shortcutLongLabel="@string/shortcut_photo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.karkhana.app"
+            android:targetClass="com.karkhana.app.MainActivity">
+            <extra android:name="karkhana_shortcut" android:value="photo" />
+        </intent>
+    </shortcut>
+</shortcuts>

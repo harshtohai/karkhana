@@ -1,5 +1,6 @@
 package com.karkhana.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,7 @@ import com.karkhana.app.data.prefs.AppPrefs
 import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.theme.KarkhanaColors
+import com.karkhana.app.ui.theme.holdRepeat
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 
@@ -742,18 +744,28 @@ fun ConsumableLogSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
-                onClick = {
-                    val cur = parsedQty ?: 1.0
-                    val next = (cur - 1.0).coerceAtLeast(1.0)
-                    qtyText = MoneyUtil.formatQty(next)
-                },
-                enabled = (parsedQty ?: 1.0) > 1.0 && !saving,
-                modifier = Modifier.size(52.dp),
+            val canDec = (parsedQty ?: 1.0) > 1.0 && !saving
+            Surface(
+                color = if (canDec) KarkhanaColors.SubtleBg else KarkhanaColors.Gray100,
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(0.dp)
+                border = BorderStroke(1.dp, if (canDec) KarkhanaColors.Slate300 else KarkhanaColors.Slate200),
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .holdRepeat(enabled = canDec) {
+                        val cur = UiValidators.parsePositiveQtyStrict(qtyText) ?: 1.0
+                        val next = (cur - 1.0).coerceAtLeast(1.0)
+                        qtyText = MoneyUtil.formatQty(next)
+                    }
             ) {
-                Text("−", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        "−",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (canDec) KarkhanaColors.Slate900 else KarkhanaColors.Slate600
+                    )
+                }
             }
             OutlinedTextField(
                 value = qtyText, onValueChange = { qtyText = it },
@@ -762,23 +774,32 @@ fun ConsumableLogSheet(
                 supportingText = when {
                     qtyInvalid -> ({ Text(s.invalidQty, color = KarkhanaColors.Red700) })
                     exceedsStock -> ({ Text("${s.insufficientStock} (${MoneyUtil.formatQty(currentStockLeft)} ${consumable.unit})", color = KarkhanaColors.Amber700) })
-                    else -> null
+                    else -> ({ Text(s.holdToRepeatHint, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600) })
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
                 singleLine = true, modifier = Modifier.weight(1f)
             )
-            OutlinedButton(
-                onClick = {
-                    val cur = parsedQty ?: 0.0
-                    val next = kotlin.math.floor(cur) + 1.0
-                    qtyText = MoneyUtil.formatQty(next)
-                },
-                enabled = !saving,
-                modifier = Modifier.size(52.dp),
+            Surface(
+                color = if (!saving) KarkhanaColors.SubtleBg else KarkhanaColors.Gray100,
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(0.dp)
+                border = BorderStroke(1.dp, if (!saving) KarkhanaColors.Slate300 else KarkhanaColors.Slate200),
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .holdRepeat(enabled = !saving) {
+                        val cur = UiValidators.parsePositiveQtyStrict(qtyText) ?: 0.0
+                        val next = kotlin.math.floor(cur) + 1.0
+                        qtyText = MoneyUtil.formatQty(next)
+                    }
             ) {
-                Text("+", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        "+",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (!saving) KarkhanaColors.Slate900 else KarkhanaColors.Slate600
+                    )
+                }
             }
         }
         if (sliderMaxInt >= 2) {
@@ -897,30 +918,32 @@ fun PaymentFormSheet(
     defaultWorkerId: Long? = null,
     defaultCategory: String? = null,
     existing: PaymentEntity? = null,
+    duplicateFrom: PaymentEntity? = null,
     onSave: (PaymentEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
+    val src = existing ?: duplicateFrom
     val realSites = state.realSites.ifEmpty { state.sites }
     var siteId by remember {
-        mutableLongStateOf(existing?.siteId ?: defaultSiteId ?: realSites.firstOrNull()?.id ?: 0L)
+        mutableLongStateOf(src?.siteId ?: defaultSiteId ?: realSites.firstOrNull()?.id ?: 0L)
     }
     var category by remember {
         mutableStateOf(
-            existing?.category
+            src?.category
                 ?: defaultCategory
                 ?: if (defaultWorkerId != null) PaymentCategory.WORKER_ADVANCE else PaymentCategory.CLIENT_RETURN
         )
     }
-    var workerId by remember { mutableStateOf<Long?>(existing?.workerId ?: defaultWorkerId) }
-    var amountText by remember { mutableStateOf(existing?.let { MoneyUtil.paiseToInput(it.amountPaise) } ?: "") }
+    var workerId by remember { mutableStateOf<Long?>(src?.workerId ?: defaultWorkerId) }
+    var amountText by remember { mutableStateOf(src?.let { MoneyUtil.paiseToInput(it.amountPaise) } ?: "") }
     var date by remember { mutableStateOf(existing?.date ?: DateUtil.todayIso()) }
-    var mode by remember { mutableStateOf(existing?.mode ?: PaymentMode.CASH) }
-    val prefillWorker = state.workers.firstOrNull { it.id == (existing?.workerId ?: defaultWorkerId) }
-    var partyName by remember { mutableStateOf(existing?.partyName ?: prefillWorker?.name ?: "") }
-    var partyNumber by remember { mutableStateOf(existing?.partyNumber ?: prefillWorker?.phone ?: "") }
-    var paidByTag by remember { mutableStateOf(existing?.paidByTag ?: state.paidByTags.firstOrNull() ?: "Self") }
-    var refNote by remember { mutableStateOf(existing?.refNote ?: "") }
+    var mode by remember { mutableStateOf(src?.mode ?: PaymentMode.CASH) }
+    val prefillWorker = state.workers.firstOrNull { it.id == (src?.workerId ?: defaultWorkerId) }
+    var partyName by remember { mutableStateOf(src?.partyName ?: prefillWorker?.name ?: "") }
+    var partyNumber by remember { mutableStateOf(src?.partyNumber ?: prefillWorker?.phone ?: "") }
+    var paidByTag by remember { mutableStateOf(src?.paidByTag ?: state.paidByTags.firstOrNull() ?: "Self") }
+    var refNote by remember { mutableStateOf(src?.refNote ?: "") }
     var receiptPhoto by remember { mutableStateOf(existing?.receiptPhotoPath) }
     var saving by remember { mutableStateOf(false) }
 
@@ -931,7 +954,12 @@ fun PaymentFormSheet(
 
     val isWorkerMode = defaultWorkerId != null && existing == null
     val categoryChoices = if (isWorkerMode || (existing != null && PaymentCategory.isWorkerPayment(existing.category))) {
-        listOf(PaymentCategory.WORKER_ADVANCE, PaymentCategory.WAGE_SETTLEMENT)
+        listOf(
+            PaymentCategory.WORKER_ADVANCE,
+            PaymentCategory.WAGE_SETTLEMENT,
+            PaymentCategory.WORKER_BONUS,
+            PaymentCategory.WORKER_DEDUCTION
+        )
     } else {
         listOf(
             PaymentCategory.CLIENT_RETURN,
@@ -940,12 +968,54 @@ fun PaymentFormSheet(
             PaymentCategory.MACHINE_REPAIR,
             PaymentCategory.FOOD_MISC,
             PaymentCategory.WORKER_ADVANCE,
-            PaymentCategory.WAGE_SETTLEMENT
+            PaymentCategory.WAGE_SETTLEMENT,
+            PaymentCategory.WORKER_BONUS,
+            PaymentCategory.WORKER_DEDUCTION
         )
+    }
+
+    val overAdvancePaise: Long? = remember(workerId, category, amtPaise, state.attendance, state.payments, existing) {
+        val wid = workerId ?: return@remember null
+        val entered = amtPaise ?: return@remember null
+        if (entered <= 0L) return@remember null
+        if (category != PaymentCategory.WORKER_ADVANCE && category != PaymentCategory.WAGE_SETTLEMENT && category != PaymentCategory.WORKER_DEDUCTION) {
+            return@remember null
+        }
+        val otherPayments = if (existing != null) state.payments.filter { it.id != existing.id } else state.payments
+        var attEarned = 0L
+        val halfUnitsByRate = HashMap<Long, Long>()
+        for (a in state.attendance) {
+            if (a.workerId != wid) continue
+            val u = when (a.status) {
+                AttendanceStatus.PRESENT -> 2L
+                AttendanceStatus.HALF_DAY -> 1L
+                else -> 0L
+            }
+            if (u != 0L) halfUnitsByRate[a.rateSnapshotPaise] = (halfUnitsByRate[a.rateSnapshotPaise] ?: 0L) + u
+        }
+        for ((rate, hu) in halfUnitsByRate) {
+            val n = rate * hu
+            attEarned += if (n >= 0L) (n + 1L) / 2L else (n - 1L) / 2L
+        }
+        var paid = 0L
+        var bonus = 0L
+        var ded = 0L
+        for (p in otherPayments) {
+            if (p.workerId != wid) continue
+            when (p.category) {
+                PaymentCategory.WORKER_ADVANCE, PaymentCategory.WAGE_SETTLEMENT -> paid += p.amountPaise
+                PaymentCategory.WORKER_BONUS -> bonus += p.amountPaise
+                PaymentCategory.WORKER_DEDUCTION -> ded += p.amountPaise
+            }
+        }
+        val dueBefore = (attEarned + bonus - ded) - paid
+        val dueAfter = dueBefore - entered
+        if (dueAfter < 0L) -dueAfter else null
     }
 
     val sheetTitle = when {
         existing != null -> s.editPayment
+        duplicateFrom != null -> s.duplicateForToday
         prefillWorker != null && defaultWorkerId != null -> "${s.addPayment}: ${prefillWorker.name}"
         else -> s.addPayment
     }
@@ -1023,7 +1093,17 @@ fun PaymentFormSheet(
             value = amountText, onValueChange = { amountText = it },
             label = { Text(s.amount + " *") },
             isError = amtInvalid,
-            supportingText = if (amtInvalid) ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) }) else null,
+            supportingText = when {
+                amtInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                overAdvancePaise != null -> ({
+                    Text(
+                        "⚠ ${s.overAdvanceWarn} ${MoneyUtil.formatPaise(overAdvancePaise)}",
+                        color = KarkhanaColors.Amber700,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                })
+                else -> null
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
@@ -1126,6 +1206,7 @@ fun AddWorkerToSiteSheet(
     siteId: Long,
     state: KarkhanaUiState,
     onCreateNew: () -> Unit,
+    onQuickTemp: (() -> Unit)? = null,
     onPickExisting: (WorkerEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1155,6 +1236,16 @@ fun AddWorkerToSiteSheet(
             Icon(AppIcons.Add, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(s.createNewWorker, fontWeight = FontWeight.Bold)
+        }
+        if (onQuickTemp != null) {
+            OutlinedButton(
+                onClick = { onDismiss(); onQuickTemp() },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Icon(AppIcons.Person, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(s.quickTempWorker, fontWeight = FontWeight.SemiBold)
+            }
         }
 
         HorizontalDivider(color = KarkhanaColors.Slate200)
@@ -1219,6 +1310,68 @@ fun AddWorkerToSiteSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun QuickTempWorkerSheet(
+    onSave: (name: String, dailyWagePaise: Long, paidCashToday: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val s = LocalStrings.current
+    var name by remember { mutableStateOf("") }
+    var wageText by remember { mutableStateOf("500") }
+    var paidNow by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    val wagePaise = UiValidators.parsePositivePaiseStrict(wageText)
+    val wageInvalid = wageText.isNotBlank() && wagePaise == null
+
+    KarkhanaSheet(
+        title = s.quickTempWorker,
+        onDismiss = { if (!saving) onDismiss() }
+    ) {
+        Text(
+            s.tempWorker,
+            style = MaterialTheme.typography.labelMedium,
+            color = KarkhanaColors.Slate600
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("${s.name} *") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = wageText,
+            onValueChange = { wageText = it },
+            label = { Text("${s.dailyWage} *") },
+            isError = wageInvalid,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { paidNow = !paidNow }.padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(s.paidCashToday, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Switch(checked = paidNow, onCheckedChange = { paidNow = it })
+        }
+        Button(
+            onClick = {
+                val safeWage = wagePaise ?: return@Button
+                if (saving) return@Button
+                saving = true
+                onSave(name.trim(), safeWage, paidNow)
+            },
+            enabled = name.isNotBlank() && wagePaise != null && wagePaise > 0L && !saving,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) {
+            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
         }
     }
 }
