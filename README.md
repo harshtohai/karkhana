@@ -1,18 +1,19 @@
 # Karkhana (कारखाना)
 
-> Simple, tiny (**~1.52 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
+> Simple, tiny (**~1.54 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
 
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9335)-141414?style=flat-square)](https://developer.android.com)
-[![APK Size](https://img.shields.io/badge/Release%20APK-1.52%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
+[![APK Size](https://img.shields.io/badge/Release%20APK-1.54%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
 [![Offline](https://img.shields.io/badge/Data-100%25%20Offline%20Room%20SQLite-19C35A?style=flat-square)](docs/architecture.md)
 [![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-2589FF?style=flat-square)](#features)
 
 ## Download
 
-- **Direct APK Download (`v1.2.2`, ~1.52 MB):** [karkhana-v1.2.2.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.2/karkhana-v1.2.2.apk)
+- **Direct APK Download (`v1.2.2`, ~1.54 MB):** [karkhana-v1.2.2.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.2/karkhana-v1.2.2.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
+- **SHA-256:** `09d2837790d4f0e387b24a39fcf74027eed88c3e5cfcc9de786aca3f3a67f0f2`
 - **Signing note:** `v1.2.2` is signed with a debug key for direct sideload testing.
 
 ---
