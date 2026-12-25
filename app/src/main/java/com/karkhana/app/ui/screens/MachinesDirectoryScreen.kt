@@ -49,10 +49,11 @@ fun MachinesDirectoryScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddMachine,
-                containerColor = KarkhanaColors.Amber600,
-                contentColor = KarkhanaColors.OnAmber,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                containerColor = KarkhanaColors.Lime,
+                contentColor = KarkhanaColors.OnLime,
                 icon = { Icon(AppIcons.Add, null) },
-                text = { Text(s.addMachine, fontWeight = FontWeight.Bold) }
+                text = { Text(s.addMachine, fontWeight = FontWeight.SemiBold) }
             )
         }
     ) { padding ->

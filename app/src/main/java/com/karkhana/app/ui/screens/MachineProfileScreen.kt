@@ -60,10 +60,10 @@ fun MachineProfileScreen(
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = { showEdit = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Edit, s.editMachine, tint = Color.White)
+                        Icon(AppIcons.Edit, s.editMachine, tint = KarkhanaColors.Slate900)
                     }
                     IconButton(onClick = { showDelete = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red100)
+                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red700)
                     }
                 }
             )

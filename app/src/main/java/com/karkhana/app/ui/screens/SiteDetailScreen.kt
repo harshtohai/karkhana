@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SiteDetailScreen(
     siteId: Long,
+    initialTab: Int = 0,
     state: KarkhanaUiState,
     vm: KarkhanaViewModel,
     onBack: () -> Unit,
@@ -63,8 +64,8 @@ fun SiteDetailScreen(
         return
     }
 
-    // Bug fix: open Godown on tab 0 (Machines), not tab 1 (Info)!
-    var selectedTab by rememberSaveable(siteId) { mutableIntStateOf(0) }
+    // Bug fix: open Godown on tab 0 (Machines), honor deep-linked initialTab for real sites!
+    var selectedTab by rememberSaveable(siteId, initialTab) { mutableIntStateOf(if (site.isGodown) 0 else initialTab) }
     var attDate by rememberSaveable(siteId) { mutableStateOf(DateUtil.todayIso()) }
     var showAttDatePicker by rememberSaveable { mutableStateOf(false) }
 
@@ -116,7 +117,7 @@ fun SiteDetailScreen(
                     actions = {
                         if (!site.isGodown) {
                             IconButton(onClick = { showEditSite = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(AppIcons.Edit, s.editSite, tint = Color.White)
+                                Icon(AppIcons.Edit, s.editSite, tint = KarkhanaColors.Slate900)
                             }
                         }
                     }
@@ -126,54 +127,40 @@ fun SiteDetailScreen(
                     val elapsedDays = DateUtil.daysElapsed(site.createdAt)
                     val elapsedText = if (elapsedDays == 0) s.dayOne
                         else "${DateUtil.formatShortDateFromMs(site.createdAt)} • $elapsedDays ${s.daysRunningSuffix}"
-                    Surface(color = KarkhanaColors.CardWhite) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            StatusPill(hdrLabel, hdrFg, hdrBg)
-                            Text(
-                                elapsedText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = KarkhanaColors.Slate600,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatusPill(
-                                label = "${sitePhotos.size} ${s.photosLabel}",
-                                textColor = KarkhanaColors.Blue700,
-                                bgColor = KarkhanaColors.Blue100,
-                                icon = AppIcons.Gallery,
-                                modifier = Modifier.clickable { selectedTab = infoTabIndex }
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = KarkhanaColors.Slate200)
-                }
-                TabRow(
-                    selectedTabIndex = effectiveTab,
-                    containerColor = KarkhanaColors.CardWhite,
-                    contentColor = KarkhanaColors.Slate900
-                ) {
-                    tabs.forEachIndexed { idx, label ->
-                        Tab(
-                            selected = effectiveTab == idx,
-                            onClick = { selectedTab = idx },
-                            text = {
-                                Text(
-                                    label,
-                                    fontWeight = if (effectiveTab == idx) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(KarkhanaColors.SurfaceBg)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatusPill(hdrLabel, hdrFg, hdrBg)
+                        Text(
+                            elapsedText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KarkhanaColors.Slate600,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusPill(
+                            label = "${sitePhotos.size} ${s.photosLabel}",
+                            textColor = KarkhanaColors.Blue700,
+                            bgColor = KarkhanaColors.Blue100,
+                            icon = AppIcons.Gallery,
+                            modifier = Modifier.clickable { selectedTab = infoTabIndex }
                         )
                     }
                 }
+                BentoSegmentedTabs(
+                    tabs = tabs,
+                    selectedIndex = effectiveTab,
+                    onSelect = { selectedTab = it },
+                    modifier = Modifier
+                        .background(KarkhanaColors.SurfaceBg)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
             }
         },
         floatingActionButton = {
@@ -188,10 +175,11 @@ fun SiteDetailScreen(
             fabConfig?.let { (label, icon, act) ->
                 ExtendedFloatingActionButton(
                     onClick = act,
-                    containerColor = KarkhanaColors.Amber600,
-                    contentColor = KarkhanaColors.OnAmber,
+                    shape = RoundedCornerShape(999.dp),
+                    containerColor = KarkhanaColors.Lime,
+                    contentColor = KarkhanaColors.OnLime,
                     icon = { Icon(icon, null) },
-                    text = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    text = { Text(label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
@@ -385,8 +373,8 @@ fun SiteDetailScreen(
                                     AttPill(
                                         label = s.presentPill,
                                         selected = att?.status == AttendanceStatus.PRESENT,
-                                        fg = KarkhanaColors.Green700,
-                                        bg = KarkhanaColors.Green100,
+                                        fg = KarkhanaColors.Lime,
+                                        bg = KarkhanaColors.LimeSoft,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
@@ -541,7 +529,8 @@ fun SiteDetailScreen(
                         } else {
                             items(siteConsumables, key = { "c_${it.first.id}" }) { (item, triple) ->
                                 val (added, used, left) = triple
-                                KarkhanaCard(contentPadding = 12.dp) {
+                                val ratio = if (added > 0.0) (left / added).toFloat().coerceIn(0f, 1f) else 0f
+                                KarkhanaCard(contentPadding = 16.dp) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -549,18 +538,8 @@ fun SiteDetailScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(
-                                                "${s.added}: ${MoneyUtil.formatQty(added)} ${item.unit}  •  ${s.used}: ${MoneyUtil.formatQty(used)} ${item.unit}",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp)
-                                            )
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(s.left, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
-                                            Text(
-                                                "${MoneyUtil.formatQty(left)} ${item.unit}",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = if (left <= 0.0) KarkhanaColors.Red700 else KarkhanaColors.Green700
-                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            SegmentedBlockMeter(ratio = ratio, segments = 5)
                                         }
                                         IconButton(
                                             onClick = { deleteConsumableId = item.id },
@@ -569,22 +548,46 @@ fun SiteDetailScreen(
                                             Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
                                         }
                                     }
+                                    Spacer(Modifier.height(10.dp))
+                                    HorizontalDivider(color = KarkhanaColors.Slate200, thickness = 1.dp)
                                     Spacer(Modifier.height(8.dp))
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(s.added, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                            TabularMoneyText("${MoneyUtil.formatQty(added)} ${item.unit}", fontSizeSp = 14)
+                                        }
+                                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(s.used, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                            TabularMoneyText("${MoneyUtil.formatQty(used)} ${item.unit}", fontSizeSp = 14)
+                                        }
+                                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                            Text(s.left, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
+                                            TabularMoneyText(
+                                                "${MoneyUtil.formatQty(left)} ${item.unit}",
+                                                color = if (left <= 0.0) KarkhanaColors.Red700 else KarkhanaColors.Green700,
+                                                fontSizeSp = 14,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         OutlinedButton(
                                             onClick = {
                                                 logConsumableId = item.id
                                                 logConsumableDir = ConsumableDirection.ADDED
                                             },
-                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                        ) { Text("+ ${s.added}", color = KarkhanaColors.Green700, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                        ) { Text("+ ${s.added}", color = KarkhanaColors.Green700, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                         OutlinedButton(
                                             onClick = {
                                                 logConsumableId = item.id
                                                 logConsumableDir = ConsumableDirection.USED
                                             },
-                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                        ) { Text("− ${s.used}", color = KarkhanaColors.Red700, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                        ) { Text("− ${s.used}", color = KarkhanaColors.Red700, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                     }
                                 }
                             }
@@ -1171,23 +1174,23 @@ private fun AttPill(
 ) {
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) fg else bg)
-            .border(1.2.dp, if (selected) fg else fg.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) fg else KarkhanaColors.SubtleBg)
+            .border(1.dp, if (selected) fg else KarkhanaColors.Slate200, RoundedCornerShape(999.dp))
             .semantics {
                 role = Role.RadioButton
                 this.selected = selected
             }
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
             color = if (selected) {
-                if (KarkhanaColors.palette.isDark) Color(0xFF0F172A) else Color.White
-            } else fg,
+                if (fg == KarkhanaColors.Lime || KarkhanaColors.palette.isDark) Color(0xFF141414) else Color.White
+            } else KarkhanaColors.Slate700,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

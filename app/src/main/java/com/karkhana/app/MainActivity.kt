@@ -23,10 +23,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.parseColor("#0F172A")),
+            statusBarStyle = SystemBarStyle.light(
+                Color.parseColor("#F1F1F1"),
+                Color.parseColor("#0E0E0E")
+            ),
             navigationBarStyle = SystemBarStyle.light(
-                Color.parseColor("#F8F9FA"),
-                Color.parseColor("#0F172A")
+                Color.parseColor("#F1F1F1"),
+                Color.parseColor("#0E0E0E")
             )
         )
         setContent {
@@ -41,15 +44,20 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(isDark) {
                 enableEdgeToEdge(
-                    statusBarStyle = SystemBarStyle.dark(
-                        Color.parseColor(if (isDark) "#020617" else "#0F172A")
-                    ),
-                    navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(Color.parseColor("#0B1120"))
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.parseColor("#0E0E0E"))
                     } else {
                         SystemBarStyle.light(
-                            Color.parseColor("#F8F9FA"),
-                            Color.parseColor("#0F172A")
+                            Color.parseColor("#F1F1F1"),
+                            Color.parseColor("#0E0E0E")
+                        )
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(Color.parseColor("#0E0E0E"))
+                    } else {
+                        SystemBarStyle.light(
+                            Color.parseColor("#F1F1F1"),
+                            Color.parseColor("#0E0E0E")
                         )
                     }
                 )

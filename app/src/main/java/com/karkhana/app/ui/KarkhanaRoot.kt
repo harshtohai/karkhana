@@ -25,11 +25,11 @@ private object Routes {
     const val WORKERS = "workers"
     const val MACHINES = "machines"
     const val SETTINGS = "settings"
-    const val SITE = "site/{siteId}"
+    const val SITE = "site/{siteId}?tab={tab}"
     const val WORKER = "worker/{workerId}"
     const val MACHINE = "machine/{machineId}"
 
-    fun site(id: Long) = "site/$id"
+    fun site(id: Long, tab: Int = 0) = "site/$id?tab=$tab"
     fun worker(id: Long) = "worker/$id"
     fun machine(id: Long) = "machine/$id"
 }
@@ -60,7 +60,8 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
                 state = state,
                 vm = vm,
                 isDark = isDark,
-                onOpenSite = { navigateSingle(Routes.site(it)) },
+                onOpenSite = { navigateSingle(Routes.site(it, 0)) },
+                onOpenSiteTab = { id, tab -> navigateSingle(Routes.site(id, tab)) },
                 onOpenWorkers = { navigateSingle(Routes.WORKERS) },
                 onOpenMachines = { navigateSingle(Routes.MACHINES) },
                 onOpenSettings = { navigateSingle(Routes.SETTINGS) },
@@ -99,11 +100,16 @@ fun KarkhanaRoot(vm: KarkhanaViewModel, state: KarkhanaUiState, isDark: Boolean 
 
         composable(
             route = Routes.SITE,
-            arguments = listOf(navArgument("siteId") { type = NavType.LongType })
+            arguments = listOf(
+                navArgument("siteId") { type = NavType.LongType },
+                navArgument("tab") { type = NavType.IntType; defaultValue = 0 }
+            )
         ) { entry ->
             val siteId = entry.arguments?.getLong("siteId") ?: return@composable
+            val initialTab = entry.arguments?.getInt("tab") ?: 0
             SiteDetailScreen(
                 siteId = siteId,
+                initialTab = initialTab,
                 state = state,
                 vm = vm,
                 onBack = { navController.popBackStack() },

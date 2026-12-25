@@ -527,15 +527,15 @@ fun paymentModeLabel(mode: String, s: Strings): String = when (mode) {
 fun KarkhanaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 14.dp,
+    contentPadding: Dp = 16.dp,
     bgColor: Color = KarkhanaColors.CardWhite,
     borderColor: Color = KarkhanaColors.Slate200,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val cardMod = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+    val cardMod = if (onClick != null) modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick) else modifier
     Surface(
         modifier = cardMod.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(24.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor),
         shadowElevation = 0.dp
@@ -544,6 +544,222 @@ fun KarkhanaCard(
             modifier = Modifier.padding(contentPadding),
             content = content
         )
+    }
+}
+
+/** Signature full-pill segmented switcher matching DESIGN.md */
+@Composable
+fun BentoSegmentedTabs(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(999.dp),
+        color = KarkhanaColors.SubtleBg,
+        border = BorderStroke(1.dp, KarkhanaColors.Slate200)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val isSelected = idx == selectedIndex
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onSelect(idx) },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isSelected) KarkhanaColors.CardWhite else Color.Transparent,
+                    border = if (isSelected) BorderStroke(1.dp, KarkhanaColors.Slate200) else null
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) KarkhanaColors.Slate900 else KarkhanaColors.Slate600,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Signature micro circular corner arrow indicator from DESIGN.md */
+@Composable
+fun BentoArrowCircle(
+    modifier: Modifier = Modifier,
+    bgColor: Color = KarkhanaColors.Gray100,
+    iconTint: Color = KarkhanaColors.Slate900
+) {
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(bgColor),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = AppIcons.ArrowUpRight,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+/** Signature rounded vertical capsule meter (adapted from the 57% battery block tile) */
+@Composable
+fun SegmentedBlockMeter(
+    ratio: Float,
+    modifier: Modifier = Modifier,
+    segments: Int = 5
+) {
+    val clamped = ratio.coerceIn(0f, 1f)
+    val filledCount = if (clamped <= 0f) 0 else kotlin.math.ceil(clamped * segments).toInt().coerceIn(1, segments)
+    val activeColor = when {
+        clamped < 0.25f -> KarkhanaColors.Vermilion
+        clamped < 0.55f -> KarkhanaColors.Amber700
+        else -> KarkhanaColors.Mint
+    }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until segments) {
+            Box(
+                modifier = Modifier
+                    .width(9.dp)
+                    .height(22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (i < filledCount) activeColor else KarkhanaColors.Gray100)
+            )
+        }
+    }
+}
+
+/** Compact rounded stat sub-tile matching reference 3-column card metric strip */
+@Composable
+fun StatSubTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = KarkhanaColors.Slate900
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(KarkhanaColors.SubtleBg)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TabularMoneyText(
+            text = value,
+            color = valueColor,
+            fontSizeSp = 15,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = KarkhanaColors.Slate600,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * 7-row (S-M-T-W-T-F-S) x 12-week contribution-style attendance heatmap grid.
+ * Intensity maps daily present worker count onto signal.lime (0 -> subtle cell, >0 -> lime ramp).
+ */
+@Composable
+fun AttendanceHeatmapGrid(
+    countsByDate: Map<String, Int>,
+    modifier: Modifier = Modifier,
+    weeks: Int = 12
+) {
+    val today = remember { DateUtil.todayIso() }
+    val endCal = remember(today) {
+        val ms = DateUtil.toEpochMs(today) ?: System.currentTimeMillis()
+        Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
+    }
+    // Align grid so the rightmost column ends on the current week's Saturday (Sun=1..Sat=7)
+    val dayLetters = listOf("S", "M", "T", "W", "T", "F", "S")
+    val grid = remember(today, countsByDate, weeks) {
+        val dow = endCal.get(Calendar.DAY_OF_WEEK) // Sun=1..Sat=7
+        val daysToSat = 7 - dow
+        val lastSat = (endCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, daysToSat) }
+        val start = (lastSat.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -(weeks * 7 - 1)) }
+        val maxCount = (countsByDate.values.maxOrNull() ?: 0).coerceAtLeast(1)
+        Array(7) { r ->
+            Array(weeks) { c ->
+                val cal = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, c * 7 + r) }
+                val iso = String.format(
+                    Locale.US, "%04d-%02d-%02d",
+                    cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
+                )
+                val cnt = countsByDate[iso] ?: 0
+                val isFuture = iso > today
+                val level = when {
+                    isFuture -> -1
+                    cnt <= 0 -> 0
+                    cnt.toFloat() / maxCount >= 0.7f -> 3
+                    cnt.toFloat() / maxCount >= 0.35f -> 2
+                    else -> 1
+                }
+                level
+            }
+        }
+    }
+
+    val isDark = KarkhanaColors.palette.isDark
+    val lime = KarkhanaColors.Lime
+    val emptyBg = if (isDark) Color(0xFF232319) else Color(0xFFEBECE2)
+    val futureBg = if (isDark) Color(0xFF181814) else Color(0xFFF3F3EE)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (r in 0..6) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = dayLetters[r],
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = KarkhanaColors.Slate600,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(14.dp)
+                )
+                for (c in 0 until weeks) {
+                    val lvl = grid[r][c]
+                    val bg = when (lvl) {
+                        -1 -> futureBg
+                        0 -> emptyBg
+                        1 -> lime.copy(alpha = if (isDark) 0.42f else 0.48f)
+                        2 -> lime.copy(alpha = if (isDark) 0.72f else 0.78f)
+                        else -> lime
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(3.5.dp))
+                            .background(bg)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -563,26 +779,33 @@ fun EmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(56.dp)
                 .clip(CircleShape)
-                .background(KarkhanaColors.Amber100),
+                .background(KarkhanaColors.CardWhite)
+                .border(1.dp, KarkhanaColors.Slate200, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = KarkhanaColors.Amber700, modifier = Modifier.size(30.dp))
+            Icon(icon, null, tint = KarkhanaColors.Slate900, modifier = Modifier.size(26.dp))
         }
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
+            color = KarkhanaColors.Slate600,
             textAlign = TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {
             Button(
                 onClick = onAction,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = KarkhanaColors.Lime,
+                    contentColor = KarkhanaColors.OnLime
+                ),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Icon(AppIcons.Add, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(actionLabel)
+                Text(actionLabel, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -606,10 +829,11 @@ fun ChipSelectRow(
             FilterChip(
                 selected = isSel,
                 onClick = { onSelect(item) },
+                shape = RoundedCornerShape(999.dp),
                 label = {
                     Text(
                         labelMapper(item),
-                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -623,7 +847,7 @@ fun ChipSelectRow(
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = isSel,
-                    borderColor = KarkhanaColors.Slate300,
+                    borderColor = KarkhanaColors.Slate200,
                     selectedBorderColor = KarkhanaColors.SelectedChipBg
                 ),
                 modifier = Modifier.heightIn(min = 48.dp)
@@ -638,7 +862,7 @@ fun TabularMoneyText(
     modifier: Modifier = Modifier,
     color: Color = KarkhanaColors.Slate900,
     fontSizeSp: Int = 18,
-    fontWeight: FontWeight = FontWeight.Bold,
+    fontWeight: FontWeight = FontWeight.Medium,
     overflow: TextOverflow = TextOverflow.Ellipsis
 ) {
     Text(
@@ -647,6 +871,7 @@ fun TabularMoneyText(
         style = MaterialTheme.typography.titleMedium.copy(
             fontSize = fontSizeSp.sp,
             fontWeight = fontWeight,
+            letterSpacing = (-0.02 * fontSizeSp).sp,
             fontFeatureSettings = "tnum"
         ),
         maxLines = 1,
@@ -664,49 +889,54 @@ fun KarkhanaTopBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val s = LocalStrings.current
-    Surface(color = KarkhanaColors.TopBarBg) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .heightIn(min = 60.dp)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Back, s.back, tint = Color.White)
+    Surface(color = KarkhanaColors.SurfaceBg) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(KarkhanaColors.CardWhite)
+                            .border(1.dp, KarkhanaColors.Slate200, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(AppIcons.Back, s.back, tint = KarkhanaColors.Slate900, modifier = Modifier.size(18.dp))
                     }
-                } else {
-                    Spacer(Modifier.width(8.dp))
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Spacer(Modifier.width(4.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = KarkhanaColors.Slate900,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
                     Text(
-                        text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
+                        text = subtitle,
+                        color = KarkhanaColors.Slate600,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            color = KarkhanaColors.Slate300,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, content = actions)
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(KarkhanaColors.Amber600)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
         }
     }
 }
@@ -723,8 +953,10 @@ fun ConfirmDeleteDialog(
     var confirming by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = { Text(message) },
+        containerColor = KarkhanaColors.CardWhite,
+        shape = RoundedCornerShape(24.dp),
+        title = { Text(title, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900) },
+        text = { Text(message, color = KarkhanaColors.Slate700) },
         confirmButton = {
             Button(
                 onClick = {
@@ -734,8 +966,9 @@ fun ConfirmDeleteDialog(
                     }
                 },
                 enabled = !confirming,
+                shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = KarkhanaColors.Red700,
+                    containerColor = KarkhanaColors.Vermilion,
                     contentColor = Color.White
                 )
             ) {

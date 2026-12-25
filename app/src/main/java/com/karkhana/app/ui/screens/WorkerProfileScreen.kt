@@ -102,10 +102,10 @@ fun WorkerProfileScreen(
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = { showEditWorker = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Edit, s.editWorker, tint = Color.White)
+                        Icon(AppIcons.Edit, s.editWorker, tint = KarkhanaColors.Slate900)
                     }
                     IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red100)
+                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red700)
                     }
                 }
             )
@@ -308,9 +308,13 @@ fun WorkerProfileScreen(
                 }
             }
 
-            // Monthly Attendance Calendar
+            // Signature Matte Carbon "Daily Activity" Circular Calendar (DESIGN.md)
             item {
-                KarkhanaCard {
+                KarkhanaCard(
+                    bgColor = KarkhanaColors.HeroBg,
+                    borderColor = KarkhanaColors.HeroBorder,
+                    contentPadding = 16.dp
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -320,18 +324,19 @@ fun WorkerProfileScreen(
                             onClick = { selectedMonth = DateUtil.shiftYearMonth(selectedMonth, -1) },
                             modifier = Modifier.size(48.dp)
                         ) {
-                            Icon(AppIcons.ChevronLeft, s.prev)
+                            Icon(AppIcons.ChevronLeft, s.prev, tint = KarkhanaColors.HeroText)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                             Text(
                                 DateUtil.formatMonthLabel(selectedMonth),
                                 style = MaterialTheme.typography.titleMedium,
+                                color = KarkhanaColors.HeroText,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "${s.presentShort}: ${monthLedger.presentDays}  •  ${s.halfShort}: ${monthLedger.halfDays}  •  ${s.absentShort}: ${monthLedger.absentDays}  •  ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = KarkhanaColors.Slate600,
+                                "${s.presentShort}:${monthLedger.presentDays}  •  ${s.halfShort}:${monthLedger.halfDays}  •  ${s.absentShort}:${monthLedger.absentDays}  •  ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KarkhanaColors.HeroSubText,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -347,54 +352,66 @@ fun WorkerProfileScreen(
                             Icon(
                                 AppIcons.ChevronRight,
                                 s.next,
-                                tint = if (isCurOrFutureMonth) KarkhanaColors.Slate300 else KarkhanaColors.Slate900
+                                tint = if (isCurOrFutureMonth) Color(0xFF444444) else KarkhanaColors.HeroText
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth()) {
                         s.weekdayHeaders.forEach { d ->
                             Text(
                                 d,
                                 modifier = Modifier.weight(1f),
                                 textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = KarkhanaColors.Slate600
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KarkhanaColors.HeroSubText
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     val cells = remember(selectedMonth) { DateUtil.buildMonthCalendarCells(selectedMonth) }
+                    val limeColor = KarkhanaColors.Lime
+                    val onLimeColor = KarkhanaColors.OnLime
+                    val vermilionColor = KarkhanaColors.Vermilion
+                    val cellBg = KarkhanaColors.HeroCellBg
+                    val todayIso = DateUtil.todayIso()
                     cells.chunked(7).forEach { week ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             week.forEach { day ->
                                 if (day == null) {
-                                    Spacer(Modifier.weight(1f).height(48.dp))
+                                    Spacer(Modifier.weight(1f).height(44.dp))
                                 } else {
                                     val iso = DateUtil.dayIso(selectedMonth, day)
-                                    val isFutureDay = iso > DateUtil.todayIso()
+                                    val isFutureDay = iso > todayIso
+                                    val isToday = iso == todayIso
                                     val entry = monthByDate[iso]
-                                    val (bg, fg, mark) = when {
-                                        isFutureDay -> Triple(KarkhanaColors.SurfaceBg.copy(alpha = 0.5f), KarkhanaColors.Slate300, "")
-                                        entry?.status == AttendanceStatus.PRESENT -> Triple(KarkhanaColors.Green100, KarkhanaColors.Green700, s.presentShort)
-                                        entry?.status == AttendanceStatus.HALF_DAY -> Triple(KarkhanaColors.Amber100, KarkhanaColors.Amber700, s.halfShort)
-                                        entry?.status == AttendanceStatus.ABSENT -> Triple(KarkhanaColors.Red100, KarkhanaColors.Red700, s.absentShort)
-                                        else -> Triple(KarkhanaColors.SurfaceBg, KarkhanaColors.Slate500, "")
+                                    val bg = when {
+                                        isFutureDay -> Color(0xFF1F1F1F)
+                                        entry?.status == AttendanceStatus.PRESENT -> limeColor
+                                        entry?.status == AttendanceStatus.HALF_DAY -> Color.Transparent
+                                        entry?.status == AttendanceStatus.ABSENT -> vermilionColor
+                                        else -> cellBg
                                     }
+                                    val numColor = when {
+                                        isFutureDay -> Color(0xFF525252)
+                                        entry?.status == AttendanceStatus.PRESENT -> onLimeColor
+                                        entry?.status == AttendanceStatus.HALF_DAY -> limeColor
+                                        entry?.status == AttendanceStatus.ABSENT -> Color.White
+                                        else -> KarkhanaColors.HeroText
+                                    }
+                                    val borderColor = when {
+                                        entry?.status == AttendanceStatus.HALF_DAY -> limeColor
+                                        isToday -> Color.White
+                                        else -> Color.Transparent
+                                    }
+                                    val borderWidth = if (entry?.status == AttendanceStatus.HALF_DAY || isToday) 1.6.dp else 0.dp
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(48.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(bg)
-                                            .border(
-                                                if (iso == DateUtil.todayIso()) 1.5.dp else 1.dp,
-                                                if (iso == DateUtil.todayIso()) KarkhanaColors.Slate900 else KarkhanaColors.Slate200,
-                                                RoundedCornerShape(8.dp)
-                                            )
+                                            .height(44.dp)
                                             .clickable {
                                                 if (isFutureDay) {
                                                     scope.launch {
@@ -407,16 +424,20 @@ fun WorkerProfileScreen(
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(bg)
+                                                .border(borderWidth, borderColor, RoundedCornerShape(999.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Text(
-                                                "$day",
-                                                fontSize = 12.sp,
-                                                color = if (isFutureDay) KarkhanaColors.Slate300 else KarkhanaColors.Slate600,
-                                                fontWeight = FontWeight.Medium
+                                                text = "$day",
+                                                fontSize = 13.sp,
+                                                fontWeight = if (entry != null || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = numColor
                                             )
-                                            if (mark.isNotEmpty()) {
-                                                Text(mark, fontSize = 12.sp, color = fg, fontWeight = FontWeight.Bold)
-                                            }
                                         }
                                     }
                                 }
@@ -670,7 +691,7 @@ private fun AttendanceBigBtn(
                 this.selected = selected
             }
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = if (selected) fg else bg,
         border = androidx.compose.foundation.BorderStroke(1.5.dp, fg)
     ) {
@@ -678,7 +699,7 @@ private fun AttendanceBigBtn(
             Text(
                 label,
                 color = if (selected) {
-                    if (KarkhanaColors.palette.isDark) Color(0xFF0F172A) else Color.White
+                    if (KarkhanaColors.palette.isDark) Color(0xFF141414) else Color.White
                 } else fg,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,

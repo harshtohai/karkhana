@@ -1,53 +1,48 @@
 # Karkhana (कारखाना)
 
-> Simple, tiny (**~1.51 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
+> Simple, tiny (**~1.52 MB**), **100% offline** Android app for contractors to manage sites, workers, attendance, daily wages, machines, consumables, work photos, and site hisab.
 
-[![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9335)-0F172A?style=flat-square)](https://developer.android.com)
-[![APK Size](https://img.shields.io/badge/Release%20APK-1.51%20MB-D97706?style=flat-square)](https://github.com/harshtohai/karkhana/releases/latest)
-[![Offline](https://img.shields.io/badge/Data-100%25%20Offline%20Room%20SQLite-15803D?style=flat-square)](docs/architecture.md)
-[![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-1D4ED8?style=flat-square)](#features)
+[![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9335)-141414?style=flat-square)](https://developer.android.com)
+[![APK Size](https://img.shields.io/badge/Release%20APK-1.52%20MB-C6F432?style=flat-square&labelColor=141414)](https://github.com/harshtohai/karkhana/releases/latest)
+[![Offline](https://img.shields.io/badge/Data-100%25%20Offline%20Room%20SQLite-19C35A?style=flat-square)](docs/architecture.md)
+[![Languages](https://img.shields.io/badge/Languages-English%20%7C%20%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80-2589FF?style=flat-square)](#features)
 
 ## Download
 
-- **Direct APK Download (`v1.1.0`, ~1.51 MB):** [karkhana-v1.1.0.apk](https://github.com/harshtohai/karkhana/releases/download/v1.1.0/karkhana-v1.1.0.apk)
+- **Direct APK Download (`v1.2.0`, ~1.52 MB):** [karkhana-v1.2.0.apk](https://github.com/harshtohai/karkhana/releases/download/v1.2.0/karkhana-v1.2.0.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `4cedbba19f5dd653970f489cdf5f02183a6312c5b88b661e8050b1ea1a5f54b4`
-- **Signing note:** `v1.1.0` is signed with a debug key for direct sideload testing.
+- **Signing note:** `v1.2.0` is signed with a debug key for direct sideload testing.
 
 ---
 
 ## Features
 
-- **Site-First Home & Elapsed Time**
-  - Home opens on **`Sites`** (focused on active sites, present today, and each site's own Profit/Loss) with a separate **`Overall`** tab when you want combined totals across all sites.
+- **Minimalist Dual-Polarity Bento UI (`DESIGN.md`)**
+  - Matte Paper light mode (`#F1F1F1` / `#FFFFFF`) and Carbon Obsidian dark mode (`#0E0E0E` / `#1B1B1B`) with **Volt Lime** (`#C6F432`), **Signal Vermilion** (`#FF4520`), **Fresh Mint** (`#19C35A`), and **Utility Sky** (`#2589FF`) signal accents.
+  - Dual-weight inline header (**`Karkhana,`** *`25 Dec`*), live rounded search bar, full-pill segmented tabs, and a sleek 3-tab bottom dock (**`Sites` · `Add` · `Overall`**).
+- **Site Activity Cards, Heatmap & Elapsed Time**
+  - Each site card shows 3 rounded stat sub-tiles (`Workers`, `Machines`, `Profit / Loss`), a **7×12 attendance activity heatmap**, and 1-tap **`Workers` / `Money` / `Photos`** footer buttons.
+  - Profit/Loss stays **site-based** by default; combined totals live under the **`Overall`** tab.
   - Visiting any site shows its **status**, **days running since start**, and a quick jump to its **Work Photos**.
-  - Permanent built-in **`Godown / Store` (`गोदाम / स्टोर`)** location for storing idle machines.
-  - History protection: sites with attendance, payments, or consumables cannot be accidentally wiped.
+  - Permanent built-in **`Godown / Store` (`गोदाम / स्टोर`)** location for storing idle machines, plus history protection against accidental deletes.
 - **Work Photo Gallery (Per Site)**
   - Save progress photos with optional captions in a 3-column grid inside each site's **Info** tab (Room schema v2 with automatic migration from v1 and full `.zip` backup/restore support).
   - Tap any photo for full-screen preview and delete.
-- **Workers, Existing-Worker Picker, 1-Tap Attendance & Wage History**
+- **Workers, Circular Calendar, Existing-Worker Picker & Wage History**
   - Inside any site, **Add Worker** lets you pick from **existing workers** (unassigned first) or create a new worker.
-  - Full cross-connectivity: creating/editing a worker reflects immediately across Sites, Directories, Payments, and Home, with tappable **Site** links on Worker & Machine profiles, tappable **Worker** badges on Site payments, and `"Marked at <Site>"` warnings when attendance was already logged at another site.
-  - Simple 1-tap attendance: **`Present` (`हाज़िर`) / `½ Half` (`आधा`) / `Absent` (`छुट्टी`)** with **no overtime**, **future dates locked**, bulk `All Present`, `Undo` snackbar, and an interactive monthly calendar.
-  - Effective-dated **wage rate history** — changing a worker's rate today never alters past months' slips.
-- **Machines & Site-to-Site Transfer History**
-  - Exact 4 condition states: **`Working`**, **`Needs Service`**, **`In Repair`**, **`Broken`**.
-  - Location tracked separately from condition (any Site or `Godown / Store`) with immutable transfer timeline (`From → To`, timestamp, state at move, note, optional handover photo).
-- **Consumables (Rods, Disks, Gas, etc.)**
-  - Track **`Came In / Used / Left`** per site with optional purchase cost auto-logged as a linked **Site Expense**.
+  - Full cross-connectivity: creating/editing a worker reflects immediately across Sites, Directories, Payments, and Home, with tappable **Site** links on Worker & Machine profiles, tappable **Worker** badges on Site payments, and `"Marked at <Site>"` warnings.
+  - Inverted matte carbon **`Daily Activity` circular calendar** on Worker Profile (Volt Lime `Present`, Lime ring `Half Day`, Vermilion `Absent`, locked future dates).
+  - Simple 1-tap attendance (**no overtime**, **future dates locked**, bulk `All Present`, `Undo`) and effective-dated **wage rate history**.
+- **Machines & Consumables Block Meters**
+  - Exact 4 condition states (`Working`, `Needs Service`, `In Repair`, `Broken`) tracked separately from location with immutable transfer history.
+  - Consumables (`Came In / Used / Left`) feature a **5-block vertical capsule meter** with optional auto-linked site expense.
 - **Simple Site Hisab & Smart Payment Sheet**
-  - Clear cost breakdown: **`1. Spent on Workers (Karigar)`** (with `Paid` / `Still to give`), **`2. Material, Machines & Other`**, **`= Total Site Cost`**, **`Payment Received`**, and **`Profit / Loss`**.
-  - When paying a worker, shows **only** **`Give Advance`** and **`Pay Salary`** (no irrelevant categories).
-  - Full payment labels on every entry: `Mode` (`Cash` / `UPI` / `Bank` / `Cheque`), `Person / Shop Name`, `Phone / UPI ID / Last 4`, **`Who Paid`** tag, `Note / Bill No.`, and receipt photo.
-- **Dark Mode & Bilingual English / Hindi**
-  - Instant **`Light / Dark / System`** theme toggle (plus 1-tap Sun/Moon button on Home) and zero-flicker **`EN / हिं`** switch.
-  - Hardened single-read JPEG photo import with Android 11+ `<queries>` visibility and full EXIF rotation support.
-- **WhatsApp-Ready Reports & Offline Backup**
-  - Native **PDF & PNG** export for **Worker Hisab Slips** and **Site Summary Reports** (no external PDF/chart libraries).
-  - One-tap **`.zip` Backup & Restore** containing `manifest.json`, checkpointed `karkhana.db`, and all compressed photos, with integrity verification and atomic rollback.
+  - Clear cost breakdown: **`1. Spent on Workers (Karigar)`** (`Paid` / `Still to give`), **`2. Material, Machines & Other`**, **`= Total Site Cost`**, **`Payment Received`**, and **`Profit / Loss`**.
+  - When paying a worker, shows **only** **`Give Advance`** and **`Pay Salary`** with full payment labels (`Mode`, `Person / Shop Name`, `Phone / UPI ID / Last 4`, `Who Paid`, `Note / Bill No.`, receipt photo).
+- **WhatsApp-Ready Reports, Backup & Bilingual EN / हिं**
+  - Native **PDF & PNG** export for **Worker Hisab Slips** and **Site Summary Reports**, one-tap **`.zip` Backup & Restore** with integrity check and atomic rollback, hardened single-read photo import, and instant **`EN / हिं`** toggle.
 
 ---
 
@@ -56,6 +51,7 @@
 ```text
 karkhana/
 ├── AGENTS.md                        # Guide & invariants for AI coding agents
+├── DESIGN.md                        # Minimalist dual-polarity Bento & heatmap design system
 ├── README.md
 ├── LICENSE
 ├── docs/

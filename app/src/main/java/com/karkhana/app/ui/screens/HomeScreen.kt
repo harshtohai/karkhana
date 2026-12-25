@@ -1,10 +1,13 @@
 package com.karkhana.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,12 +16,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.karkhana.app.data.db.AttendanceStatus
@@ -38,6 +45,7 @@ fun HomeScreen(
     vm: KarkhanaViewModel,
     isDark: Boolean = false,
     onOpenSite: (Long) -> Unit,
+    onOpenSiteTab: (Long, Int) -> Unit = { id, _ -> onOpenSite(id) },
     onOpenWorkers: () -> Unit,
     onOpenMachines: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -47,8 +55,19 @@ fun HomeScreen(
     val s = LocalStrings.current
     val today = DateUtil.todayIso()
     val realSites = state.realSites
-    val activeSitesCount = state.activeRealSites.size
-    // Only count active workers assigned to a real site so unassigned bench workers don't skew attendance denominator
+    var homeTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Home (Sites), 1 = Overall
+    var query by rememberSaveable { mutableStateOf("") }
+
+    val filteredSites = remember(realSites, query) {
+        if (query.isBlank()) realSites
+        else realSites.filter {
+            it.name.contains(query, true) ||
+                it.workType.contains(query, true) ||
+                it.location.contains(query, true) ||
+                it.clientName.contains(query, true)
+        }
+    }
+
     val realSiteIds = remember(realSites) { realSites.map { it.id }.toSet() }
     val assignedActiveWorkers = remember(state.workers, realSiteIds) {
         state.workers.filter { it.isActive && it.currentSiteId != null && it.currentSiteId in realSiteIds }
@@ -61,168 +80,215 @@ fun HomeScreen(
                 (it.status == AttendanceStatus.PRESENT || it.status == AttendanceStatus.HALF_DAY)
         }
     }
-    var homeTab by rememberSaveable { mutableIntStateOf(0) }
     val allFin = remember(state.attendance, state.payments) { vm.siteFinancials(null, state) }
     val finBySite = remember(state.attendance, state.payments, realSites) {
         realSites.associate { it.id to vm.siteFinancials(it.id, state) }
+    }
+    // Precompute daily present-worker count maps per site for the 7x12 heatmap grids
+    val heatmapBySite = remember(state.attendance, realSites) {
+        val grouped = HashMap<Long, HashMap<String, Int>>()
+        for (a in state.attendance) {
+            if (a.status == AttendanceStatus.PRESENT || a.status == AttendanceStatus.HALF_DAY) {
+                val map = grouped.getOrPut(a.siteId) { HashMap() }
+                map[a.date] = (map[a.date] ?: 0) + 1
+            }
+        }
+        grouped
     }
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
         topBar = {
-            Column {
-                KarkhanaTopBar(
-                    title = s.appName,
-                    actions = {
-                        IconButton(
-                            onClick = { vm.toggleThemeMode(isDark) },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                if (isDark) AppIcons.Sun else AppIcons.Moon,
-                                contentDescription = s.toggleThemeDesc,
-                                tint = Color(0xFFFEF3C7)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = s.toggleLangDesc
-                                }
-                                .clickable { vm.toggleLang() }
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Surface(
-                                color = KarkhanaColors.Slate800,
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    text = if (state.lang == AppLang.EN) "हिं" else "EN",
-                                    color = Color(0xFFFEF3C7),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
+            // Dual-weight inline header matching Reference 2: "Today, 25 Dec" / "Karkhana, 25 Dec"
+            Surface(color = KarkhanaColors.SurfaceBg) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Brand mark circle
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(KarkhanaColors.HeroBg)
+                            .border(1.5.dp, KarkhanaColors.Lime, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (state.lang == AppLang.EN) "K" else "का",
+                            color = KarkhanaColors.Lime,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = KarkhanaColors.Slate900, fontWeight = FontWeight.SemiBold)) {
+                                append(if (homeTab == 0) "${s.appName}, " else "${s.overallTab}, ")
                             }
-                        }
-                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Settings, s.settings, tint = Color.White)
+                            withStyle(SpanStyle(color = KarkhanaColors.Slate600, fontWeight = FontWeight.Normal)) {
+                                append(DateUtil.formatShort(today))
+                            }
+                        },
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.3).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // 3 compact circular action buttons
+                    HeaderIconCircle(
+                        onClick = { vm.toggleThemeMode(isDark) },
+                        contentDescription = s.toggleThemeDesc
+                    ) {
+                        Icon(
+                            if (isDark) AppIcons.Sun else AppIcons.Moon,
+                            contentDescription = s.toggleThemeDesc,
+                            tint = KarkhanaColors.Slate900,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = s.toggleLangDesc
+                            }
+                            .clickable { vm.toggleLang() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = KarkhanaColors.CardWhite,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, KarkhanaColors.Slate200)
+                        ) {
+                            Text(
+                                text = if (state.lang == AppLang.EN) "हिं" else "EN",
+                                color = KarkhanaColors.Slate900,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                            )
                         }
                     }
-                )
-                TabRow(
-                    selectedTabIndex = homeTab,
-                    containerColor = KarkhanaColors.CardWhite,
-                    contentColor = KarkhanaColors.Slate900
-                ) {
-                    Tab(
-                        selected = homeTab == 0,
-                        onClick = { homeTab = 0 },
-                        text = {
-                            Text(
-                                s.sites,
-                                fontWeight = if (homeTab == 0) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
-                    Tab(
-                        selected = homeTab == 1,
-                        onClick = { homeTab = 1 },
-                        text = {
-                            Text(
-                                s.overallTab,
-                                fontWeight = if (homeTab == 1) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    )
+                    HeaderIconCircle(
+                        onClick = onOpenSettings,
+                        contentDescription = s.settings
+                    ) {
+                        Icon(AppIcons.Settings, s.settings, tint = KarkhanaColors.Slate900, modifier = Modifier.size(17.dp))
+                    }
                 }
             }
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onQuickAction,
-                containerColor = KarkhanaColors.Amber600,
-                contentColor = KarkhanaColors.OnAmber,
-                icon = { Icon(AppIcons.Add, null) },
-                text = { Text(s.quickAction, fontWeight = FontWeight.Bold) },
-                modifier = Modifier.heightIn(min = 56.dp)
-            )
+        bottomBar = {
+            // Sleek 3-tab bottom dock matching Reference 2: Home | Add | Overall
+            Surface(
+                color = KarkhanaColors.CardWhite,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    HorizontalDivider(color = KarkhanaColors.Slate200, thickness = 1.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .height(64.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BottomDockItem(
+                            icon = AppIcons.Site,
+                            label = s.sites,
+                            selected = homeTab == 0,
+                            onClick = { homeTab = 0 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BottomDockItem(
+                            icon = AppIcons.Add,
+                            label = s.quickAction,
+                            selected = false,
+                            onClick = onQuickAction,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BottomDockItem(
+                            icon = AppIcons.Rupee,
+                            label = s.overallTab,
+                            selected = homeTab == 1,
+                            onClick = { homeTab = 1 },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     ) { padding ->
         if (homeTab == 1) {
+            // ==================== OVERALL TAB (Combined Totals + Per-Site Breakdown) ====================
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder) {
-                        Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.HeroSubText)
-                        Spacer(Modifier.height(2.dp))
+                    KarkhanaCard(bgColor = KarkhanaColors.HeroBg, borderColor = KarkhanaColors.HeroBorder, contentPadding = 18.dp) {
+                        Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText)
+                        Spacer(Modifier.height(4.dp))
                         TabularMoneyText(
                             text = MoneyUtil.formatPaise(allFin.profitLossPaise, true),
-                            color = if (allFin.profitLossPaise >= 0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
-                            fontSizeSp = 28
+                            color = if (allFin.profitLossPaise >= 0) KarkhanaColors.Lime else KarkhanaColors.Vermilion,
+                            fontSizeSp = 32,
+                            fontWeight = FontWeight.Medium
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(s.paymentReceived, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TabularMoneyText(MoneyUtil.formatPaise(allFin.returnsInPaise), color = Color(0xFFDCFCE7), fontSizeSp = 16)
-                            }
-                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                Text(s.totalSiteCost, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TabularMoneyText(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), color = Color(0xFFFEF3C7), fontSizeSp = 16)
-                            }
+                        Spacer(Modifier.height(14.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HeroSubMetric(s.paymentReceived, MoneyUtil.formatPaise(allFin.returnsInPaise), Color(0xFF4ADE80), Modifier.weight(1f))
+                            HeroSubMetric(s.totalSiteCost, MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), Color(0xFFF5F5F5), Modifier.weight(1f))
                         }
                     }
                 }
                 item {
-                    KarkhanaCard(contentPadding = 14.dp) {
+                    KarkhanaCard(contentPadding = 16.dp) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("1. ${s.spentOnWorkers}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.wagesEarnedPaise), fontSizeSp = 15)
+                            TabularMoneyText(MoneyUtil.formatPaise(allFin.wagesEarnedPaise), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
                             "${s.paidLabel}: ${MoneyUtil.formatPaise(allFin.workerPaidPaise)}  •  ${s.stillToGive}: ${MoneyUtil.formatPaise(allFin.workerPendingDuePaise)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (allFin.workerPendingDuePaise > 0) KarkhanaColors.Amber700 else KarkhanaColors.Slate600,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("2. ${s.spentOnMaterialMachines}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.otherExpensesPaise), fontSizeSp = 15)
+                            TabularMoneyText(MoneyUtil.formatPaise(allFin.otherExpensesPaise), fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = KarkhanaColors.Slate200)
+                        HorizontalDivider(Modifier.padding(vertical = 10.dp), color = KarkhanaColors.Slate200)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("= ${s.totalSiteCost}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), color = KarkhanaColors.Red700, fontSizeSp = 16)
+                            Text("= ${s.totalSiteCost}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise), color = KarkhanaColors.Red700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(s.paymentReceived, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            TabularMoneyText(MoneyUtil.formatPaise(allFin.returnsInPaise), color = KarkhanaColors.Green700, fontSizeSp = 16)
+                            Text(s.paymentReceived, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            TabularMoneyText(MoneyUtil.formatPaise(allFin.returnsInPaise), color = KarkhanaColors.Green700, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
                 item {
-                    Text(s.bySiteBreakdown, style = MaterialTheme.typography.titleMedium)
+                    Text(s.bySiteBreakdown, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (realSites.isEmpty()) {
-                    item {
-                        EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite)
-                    }
+                    item { EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite) }
                 } else {
                     items(realSites, key = { it.id }) { site ->
                         val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
-                        KarkhanaCard(onClick = { onOpenSite(site.id) }, contentPadding = 12.dp) {
+                        KarkhanaCard(onClick = { onOpenSiteTab(site.id, 2) }, contentPadding = 14.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -242,7 +308,8 @@ fun HomeScreen(
                                 TabularMoneyText(
                                     MoneyUtil.formatPaise(fin.profitLossPaise, true),
                                     color = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700,
-                                    fontSizeSp = 16
+                                    fontSizeSp = 15,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -250,121 +317,124 @@ fun HomeScreen(
                 }
             }
         } else {
+            // ==================== HOME TAB (Search + Section + Heatmap Site Cards) ====================
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Focused top strip: Active Sites & Present Today (Profit/Loss stays site-based unless Overall tab is selected)
+                // Full-width rounded search bar (Reference 2)
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(s.searchHint, color = KarkhanaColors.Slate600, fontSize = 14.sp) },
+                        leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp)) },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
+                                    Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = KarkhanaColors.CardWhite,
+                            unfocusedContainerColor = KarkhanaColors.CardWhite,
+                            focusedBorderColor = KarkhanaColors.Slate300,
+                            unfocusedBorderColor = KarkhanaColors.Slate200
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Compact quick access row: Workers • Machines • Godown • Present Today
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SummaryMetricTile(
-                            label = s.activeSites,
-                            value = "$activeSitesCount",
-                            valueColor = KarkhanaColors.Slate900,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SummaryMetricTile(
-                            label = s.presentToday,
-                            value = "$presentToday/${assignedActiveWorkers.size}",
-                            valueColor = KarkhanaColors.Green700,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // Quick Access Directory Pills
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickDirButton(
-                            icon = AppIcons.Workers,
-                            label = s.allWorkers,
-                            count = state.workers.size,
+                        QuickPillChip(
+                            label = "${s.workers} (${state.workers.size})",
                             onClick = onOpenWorkers,
                             modifier = Modifier.weight(1f)
                         )
-                        QuickDirButton(
-                            icon = AppIcons.Wrench,
-                            label = s.allMachines,
-                            count = state.machines.size,
+                        QuickPillChip(
+                            label = "${s.machines} (${state.machines.size})",
                             onClick = onOpenMachines,
                             modifier = Modifier.weight(1f)
                         )
-                    }
-                }
-
-                // Godown Quick Card
-                state.godownSite?.let { godown ->
-                    item {
-                        val mCount = state.machines.count { it.currentSiteId == godown.id }
-                        KarkhanaCard(
-                            onClick = { onOpenSite(godown.id) },
-                            bgColor = KarkhanaColors.Amber50,
-                            borderColor = KarkhanaColors.Amber100,
-                            contentPadding = 12.dp
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(KarkhanaColors.Amber100),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(AppIcons.Warehouse, null, tint = KarkhanaColors.Amber700, modifier = Modifier.size(22.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(s.godown, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("$mCount ${s.machines}", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp))
-                                }
-                                Icon(AppIcons.ChevronRight, null, tint = KarkhanaColors.Amber700)
-                            }
+                        state.godownSite?.let { g ->
+                            QuickPillChip(
+                                label = s.godown.substringBefore(" /"),
+                                onClick = { onOpenSite(g.id) },
+                                modifier = Modifier.weight(0.9f)
+                            )
                         }
                     }
                 }
 
-                // Sites section header
+                // Section Header Row: "Sites (N)" + Volt Lime "+ New Site" pill (matches "Your Habit (18)" + "View All")
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(s.sites, style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = onAddSite, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Icon(AppIcons.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(s.addSite, fontWeight = FontWeight.Bold)
+                        Column {
+                            Text(
+                                "${s.sites} (${filteredSites.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "${s.presentToday}: $presentToday/${assignedActiveWorkers.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KarkhanaColors.Slate600
+                            )
+                        }
+                        Surface(
+                            color = KarkhanaColors.Lime,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onAddSite)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(AppIcons.Add, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(15.dp))
+                                Text(s.addSite, color = KarkhanaColors.OnLime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
 
-                if (realSites.isEmpty()) {
+                if (filteredSites.isEmpty()) {
                     item {
-                        EmptyState(
-                            icon = AppIcons.Site,
-                            message = s.noSitesYet,
-                            actionLabel = s.addSite,
-                            onAction = onAddSite
-                        )
+                        if (query.isNotBlank() && realSites.isNotEmpty()) {
+                            EmptyState(AppIcons.Search, s.noMatchingResults, s.clearFilter) { query = "" }
+                        } else {
+                            EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite)
+                        }
                     }
                 } else {
-                    items(realSites, key = { it.id }) { site ->
+                    items(filteredSites, key = { it.id }) { site ->
                         val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
-                        SiteCardItem(
+                        SiteActivityCard(
                             site = site,
                             workerCount = state.workers.count { it.currentSiteId == site.id },
                             machineCount = state.machines.count { it.currentSiteId == site.id },
+                            photoCount = state.sitePhotos.count { it.siteId == site.id },
                             fin = fin,
-                            onClick = { onOpenSite(site.id) }
+                            countsByDate = heatmapBySite[site.id] ?: emptyMap(),
+                            onOpenAttendance = { onOpenSiteTab(site.id, 0) },
+                            onOpenMoney = { onOpenSiteTab(site.id, 2) },
+                            onOpenPhotos = { onOpenSiteTab(site.id, 3) }
                         )
                     }
                 }
@@ -374,159 +444,257 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SummaryMetricTile(
+private fun HeaderIconCircle(
+    onClick: () -> Unit,
+    contentDescription: String,
+    content: @Composable () -> Unit
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(KarkhanaColors.CardWhite)
+                .border(1.dp, KarkhanaColors.Slate200, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun BottomDockItem(
+    icon: ImageVector,
     label: String,
-    value: String,
-    valueColor: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    KarkhanaCard(modifier = modifier, contentPadding = 12.dp) {
+    val activeTint = if (KarkhanaColors.palette.isDark) KarkhanaColors.Lime else KarkhanaColors.Slate900
+    val inactiveTint = KarkhanaColors.Slate600
+    val tint = if (selected) activeTint else inactiveTint
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, label, tint = tint, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = KarkhanaColors.Slate700,
+            label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(4.dp))
-        TabularMoneyText(
-            text = value,
-            color = valueColor,
-            fontSizeSp = 20
         )
     }
 }
 
 @Composable
-private fun QuickDirButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun HeroSubMetric(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(KarkhanaColors.HeroCellBg)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(label, fontSize = 11.sp, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        TabularMoneyText(value, color = color, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun QuickPillChip(
     label: String,
-    count: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .heightIn(min = 52.dp)
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
         color = KarkhanaColors.CardWhite,
-        border = androidx.compose.foundation.BorderStroke(1.dp, KarkhanaColors.Slate200)
+        border = BorderStroke(1.dp, KarkhanaColors.Slate200)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(icon, null, tint = KarkhanaColors.Slate900, modifier = Modifier.size(20.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = KarkhanaColors.Slate900,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "$count",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KarkhanaColors.Slate600,
-                    maxLines = 1
-                )
-            }
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = KarkhanaColors.Slate900,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Signature Site Activity Card (Reference 2 format + DESIGN.md tokens):
+ * Header (photo/icon badge + title + metadata) -> 3 rounded stat sub-tiles ->
+ * 7x12 attendance heatmap grid -> [Primary Pill | Money Pill | Photo Square].
+ */
 @Composable
-private fun SiteCardItem(
+private fun SiteActivityCard(
     site: SiteEntity,
     workerCount: Int,
     machineCount: Int,
+    photoCount: Int,
     fin: com.karkhana.app.data.repository.FinancialSummary,
-    onClick: () -> Unit
+    countsByDate: Map<String, Int>,
+    onOpenAttendance: () -> Unit,
+    onOpenMoney: () -> Unit,
+    onOpenPhotos: () -> Unit
 ) {
     val s = LocalStrings.current
     val (stLabel, stFg, stBg) = siteStatusStyle(site.status, s)
-    KarkhanaCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val days = DateUtil.daysElapsed(site.createdAt)
+    val meta = listOfNotNull(
+        site.workType.ifBlank { null },
+        if (days == 0) s.dayOne else "${s.startedLabel} ${DateUtil.formatShortDateFromMs(site.createdAt)} (${days}d)"
+    ).joinToString(" • ")
+
+    KarkhanaCard(onClick = onOpenAttendance, contentPadding = 16.dp) {
+        // Card Header Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             LocalPhotoImage(
                 photoPath = site.photoPath,
                 fallbackIcon = AppIcons.Site,
-                modifier = Modifier.size(54.dp),
-                bgColor = KarkhanaColors.Gray100
+                modifier = Modifier.size(40.dp),
+                isCircular = true,
+                bgColor = KarkhanaColors.SubtleBg
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    site.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (meta.isNotBlank()) {
                     Text(
-                        site.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    StatusPill(stLabel, stFg, stBg)
-                }
-                val subtitle = listOf(site.workType, site.location).filter { it.isNotBlank() }.joinToString(" • ")
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                        meta,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = KarkhanaColors.Slate600,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                val days = DateUtil.daysElapsed(site.createdAt)
-                val timeText = if (days == 0) s.dayOne else "${s.startedLabel} ${DateUtil.formatShortDateFromMs(site.createdAt)} • $days ${s.daysRunningSuffix}"
-                Text(
-                    timeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = KarkhanaColors.Slate600,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
+            StatusPill(stLabel, stFg, stBg)
         }
-        Spacer(Modifier.height(10.dp))
-        HorizontalDivider(color = KarkhanaColors.Slate200)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
+
+        Spacer(Modifier.height(12.dp))
+
+        // 3 Equal-Width Rounded Stat Sub-Tiles
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatSubTile("$workerCount", s.workers, Modifier.weight(1f))
+            StatSubTile("$machineCount", s.machines, Modifier.weight(1f))
+            StatSubTile(
+                MoneyUtil.formatPaise(fin.profitLossPaise, true),
+                s.profitLoss,
+                Modifier.weight(1.2f),
+                valueColor = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // 7-Row x 12-Week Attendance Activity Heatmap
+        AttendanceHeatmapGrid(countsByDate = countsByDate, weeks = 12)
+
+        Spacer(Modifier.height(12.dp))
+
+        // Card Action Footer: [Primary Lime Pill | Secondary Pill | Photo Square]
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(AppIcons.Workers, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
-                    Text("$workerCount", style = MaterialTheme.typography.labelLarge)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(AppIcons.Wrench, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
-                    Text("$machineCount", style = MaterialTheme.typography.labelLarge)
+            Surface(
+                color = KarkhanaColors.Lime,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1.1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenAttendance)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                ) {
+                    Icon(AppIcons.Check, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        s.workers,
+                        color = KarkhanaColors.OnLime,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(s.pendingLabel, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600, maxLines = 1)
-                    TabularMoneyText(
-                        MoneyUtil.formatPaise(fin.workerPendingDuePaise),
-                        color = if (fin.workerPendingDuePaise > 0) KarkhanaColors.Amber700 else KarkhanaColors.Slate600,
-                        fontSizeSp = 14
+            Surface(
+                color = KarkhanaColors.SubtleBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, KarkhanaColors.Slate200),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenMoney)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                ) {
+                    Icon(AppIcons.Rupee, null, tint = KarkhanaColors.Slate900, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        s.hisab,
+                        color = KarkhanaColors.Slate900,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(s.profitLoss, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600, maxLines = 1)
-                    TabularMoneyText(
-                        MoneyUtil.formatPaise(fin.profitLossPaise, true),
-                        color = if (fin.profitLossPaise >= 0) KarkhanaColors.Green700 else KarkhanaColors.Red700,
-                        fontSizeSp = 14
-                    )
+            }
+            Surface(
+                color = KarkhanaColors.SubtleBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, KarkhanaColors.Slate200),
+                modifier = Modifier
+                    .height(44.dp)
+                    .widthIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenPhotos)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Icon(AppIcons.Gallery, s.workPhotos, tint = KarkhanaColors.Slate900, modifier = Modifier.size(17.dp))
+                    if (photoCount > 0) {
+                        Spacer(Modifier.width(3.dp))
+                        Text("$photoCount", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900)
+                    }
                 }
             }
         }
