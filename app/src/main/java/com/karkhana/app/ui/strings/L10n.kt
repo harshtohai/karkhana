@@ -309,6 +309,7 @@ interface Strings {
     val okLabel: String
     val addRoleTagDesc: String
     val addPaidByTagDesc: String
+    val splashTagline: String
 }
 
 object EnStrings : Strings {
@@ -612,6 +613,7 @@ object EnStrings : Strings {
     override val okLabel: String = "OK"
     override val addRoleTagDesc: String = "Add worker type tag"
     override val addPaidByTagDesc: String = "Add who paid tag"
+    override val splashTagline: String = "SITE • WORKERS • HISAB"
 }
 
 object HiStrings : Strings {
@@ -915,6 +917,7 @@ object HiStrings : Strings {
     override val okLabel: String = "ठीक है"
     override val addRoleTagDesc: String = "वर्कर प्रकार टैग जोड़ें"
     override val addPaidByTagDesc: String = "किसने दिया टैग जोड़ें"
+    override val splashTagline: String = "साइट • वर्कर • हिसाब"
 }
 
 fun stringsFor(lang: AppLang): Strings = if (lang == AppLang.HI) HiStrings else EnStrings

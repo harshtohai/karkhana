@@ -8,16 +8,21 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.karkhana.app.data.prefs.AppThemeMode
 import com.karkhana.app.ui.KarkhanaRoot
+import com.karkhana.app.ui.components.KarkhanaSplashOverlay
 import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.strings.stringsFor
@@ -45,15 +50,19 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShortcutIntent(intent)
         }
+        val startDark = pendingShortcut == null
+        val initBar = Color.parseColor(if (startDark) "#0E0E0E" else "#F1F1F1")
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                Color.parseColor("#F1F1F1"),
-                Color.parseColor("#0E0E0E")
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                Color.parseColor("#F1F1F1"),
-                Color.parseColor("#0E0E0E")
-            )
+            statusBarStyle = if (startDark) {
+                SystemBarStyle.dark(initBar)
+            } else {
+                SystemBarStyle.light(initBar, Color.parseColor("#0E0E0E"))
+            },
+            navigationBarStyle = if (startDark) {
+                SystemBarStyle.dark(initBar)
+            } else {
+                SystemBarStyle.light(initBar, Color.parseColor("#0E0E0E"))
+            }
         )
         setContent {
             val vm: KarkhanaViewModel = viewModel()
@@ -67,16 +76,19 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.SYSTEM -> systemDark
             }
             val shortcutAction = pendingShortcut
+            var showSplash by rememberSaveable { mutableStateOf(shortcutAction == null) }
 
-            LaunchedEffect(isDark, isSunlight) {
+            LaunchedEffect(isDark, isSunlight, showSplash) {
+                val darkChrome = isDark || showSplash
                 val bgHex = when {
+                    showSplash -> "#0E0E0E"
                     isSunlight -> "#FFFFFF"
                     isDark -> "#0E0E0E"
                     else -> "#F1F1F1"
                 }
                 window.decorView.setBackgroundColor(Color.parseColor(bgHex))
                 enableEdgeToEdge(
-                    statusBarStyle = if (isDark) {
+                    statusBarStyle = if (darkChrome) {
                         SystemBarStyle.dark(Color.parseColor(bgHex))
                     } else {
                         SystemBarStyle.light(
@@ -84,7 +96,7 @@ class MainActivity : ComponentActivity() {
                             Color.parseColor("#0E0E0E")
                         )
                     },
-                    navigationBarStyle = if (isDark) {
+                    navigationBarStyle = if (darkChrome) {
                         SystemBarStyle.dark(Color.parseColor(bgHex))
                     } else {
                         SystemBarStyle.light(
@@ -97,13 +109,18 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalStrings provides stringsFor(state.lang)) {
                 KarkhanaTheme(isDark = isDark, isSunlight = isSunlight) {
-                    KarkhanaRoot(
-                        vm = vm,
-                        state = state,
-                        isDark = isDark,
-                        initialShortcut = shortcutAction,
-                        shortcutSeq = shortcutSeq
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        KarkhanaRoot(
+                            vm = vm,
+                            state = state,
+                            isDark = isDark,
+                            initialShortcut = shortcutAction,
+                            shortcutSeq = shortcutSeq
+                        )
+                        if (showSplash) {
+                            KarkhanaSplashOverlay(onFinished = { showSplash = false })
+                        }
+                    }
                 }
             }
         }

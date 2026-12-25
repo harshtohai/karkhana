@@ -151,4 +151,21 @@ object DateUtil {
     }
 
     fun dayIso(ym: String, day: Int): String = "$ym-${String.format(Locale.US, "%02d", day)}"
+
+    /** Returns day-of-month (1..31) for a strict ISO date, or null if malformed. */
+    fun dayNumber(dateIso: String): Int? {
+        val d = parseIsoStrict(dateIso) ?: return null
+        val cal = Calendar.getInstance().apply { time = d }
+        return cal.get(Calendar.DAY_OF_MONTH)
+    }
+
+    /** Returns short localized weekday label (e.g. "Mon" / "सोम") for a strict ISO date. */
+    fun shortWeekday(dateIso: String, isHi: Boolean): String {
+        val d = parseIsoStrict(dateIso) ?: return ""
+        val cal = Calendar.getInstance().apply { time = d }
+        val idx = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
+        val en = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+        val hi = arrayOf("रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि")
+        return if (isHi) hi[idx] else en[idx]
+    }
 }

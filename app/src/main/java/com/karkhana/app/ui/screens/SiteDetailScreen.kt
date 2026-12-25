@@ -2,11 +2,14 @@ package com.karkhana.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,6 +20,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,9 +36,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -47,6 +54,7 @@ import com.karkhana.app.data.db.*
 import com.karkhana.app.ui.components.*
 import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
+import com.karkhana.app.ui.strings.AppLang
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.theme.AnimatedMoneyText
 import com.karkhana.app.ui.theme.KarkhanaColors
@@ -271,14 +279,58 @@ fun SiteDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
+                        val isHi = state.lang == AppLang.HI
+                        val todayIso = DateUtil.todayIso()
+                        val view = LocalView.current
                         val dateHaptic = LocalHapticFeedback.current
                         val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
                         var swipeAccumX by remember { mutableFloatStateOf(0f) }
                         var swipeAccumY by remember { mutableFloatStateOf(0f) }
                         var swipeFired by remember { mutableStateOf(false) }
+                        var scrubberEndDate by rememberSaveable(siteId) { mutableStateOf(todayIso) }
+                        LaunchedEffect(attDate, todayIso) {
+                            if (scrubberEndDate > todayIso) {
+                                scrubberEndDate = todayIso
+                            }
+                            val windowStart = DateUtil.shiftDateIso(scrubberEndDate, -6)
+                            if (attDate > scrubberEndDate) {
+                                scrubberEndDate = if (attDate <= todayIso) attDate else todayIso
+                            } else if (attDate < windowStart) {
+                                val shifted = DateUtil.shiftDateIso(attDate, 6)
+                                scrubberEndDate = if (shifted <= todayIso) shifted else todayIso
+                            }
+                        }
+                        val windowDays = remember(scrubberEndDate) {
+                            (6 downTo 0).map { offset -> DateUtil.shiftDateIso(scrubberEndDate, -offset) }
+                        }
+                        val displayedWorkerIds = remember(displayedWorkers) {
+                            displayedWorkers.map { it.id }.toSet()
+                        }
+                        val attStatusByDay = remember(state.attendance, displayedWorkerIds, windowDays) {
+                            val daySet = windowDays.toSet()
+                            val grouped = state.attendance
+                                .filter { it.date in daySet && it.workerId in displayedWorkerIds }
+                                .groupBy { it.date }
+                            windowDays.associateWith { day ->
+                                val recs = grouped[day].orEmpty()
+                                when {
+                                    recs.any { it.status == AttendanceStatus.PRESENT } -> AttendanceStatus.PRESENT
+                                    recs.any { it.status == AttendanceStatus.HALF_DAY } -> AttendanceStatus.HALF_DAY
+                                    recs.isNotEmpty() -> AttendanceStatus.ABSENT
+                                    else -> null
+                                }
+                            }
+                        }
+                        val currentAttDate by rememberUpdatedState(attDate)
+                        val currentTodayIso by rememberUpdatedState(todayIso)
+                        var scrubberWidthPx by remember { mutableIntStateOf(0) }
                         val pCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
                         val hCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
                         val attSummaryDesc = "${s.present}: $pCount, ${s.halfDay}: $hCount, ${displayedWorkers.size}"
+                        fun tickCrisp() {
+                            val ok = view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (!ok) dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                         KarkhanaCard(contentPadding = 10.dp) {
                             Row(
                                 modifier = Modifier
@@ -298,12 +350,12 @@ fun SiteDetailScreen(
                                                 if (abs(swipeAccumX) > swipeThresholdPx && abs(swipeAccumX) > swipeAccumY * 1.2f) {
                                                     swipeFired = true
                                                     if (swipeAccumX > 0f) {
-                                                        dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        tickCrisp()
                                                         attDate = DateUtil.shiftDateIso(attDate, -1)
                                                     } else {
                                                         val next = DateUtil.shiftDateIso(attDate, 1)
-                                                        if (next <= DateUtil.todayIso()) {
-                                                            dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        if (next <= currentTodayIso) {
+                                                            tickCrisp()
                                                             attDate = next
                                                         } else {
                                                             dateHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -321,7 +373,10 @@ fun SiteDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 IconButton(
-                                    onClick = { attDate = DateUtil.shiftDateIso(attDate, -1) },
+                                    onClick = {
+                                        tickCrisp()
+                                        attDate = DateUtil.shiftDateIso(attDate, -1)
+                                    },
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(AppIcons.ChevronLeft, s.prev)
@@ -336,21 +391,31 @@ fun SiteDetailScreen(
                                         .padding(vertical = 4.dp, horizontal = 6.dp),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            when (attDate) {
-                                                DateUtil.todayIso() -> "${s.today} • ${DateUtil.formatShort(attDate)}"
-                                                DateUtil.yesterdayIso() -> "${s.yesterday} • ${DateUtil.formatShort(attDate)}"
-                                                else -> DateUtil.formatDisplay(attDate)
-                                            },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    AnimatedContent(
+                                        targetState = attDate,
+                                        transitionSpec = {
+                                            val dir = if (targetState > initialState) 1 else -1
+                                            (slideInHorizontally(Motion.quickTween()) { it / 3 * dir } + fadeIn(Motion.quickTween())) togetherWith
+                                                (slideOutHorizontally(Motion.quickTween()) { -it / 3 * dir } + fadeOut(Motion.quickTween()))
+                                        },
+                                        label = "attDateSlide"
+                                    ) { d ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                when (d) {
+                                                    todayIso -> "${s.today} • ${DateUtil.formatShort(d)}"
+                                                    DateUtil.yesterdayIso() -> "${s.yesterday} • ${DateUtil.formatShort(d)}"
+                                                    else -> DateUtil.formatDisplay(d)
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     Text(
                                         "${s.presentShort}: $pCount  •  ${s.halfShort}: $hCount  /  ${displayedWorkers.size}",
@@ -366,11 +431,14 @@ fun SiteDetailScreen(
                                         )
                                     }
                                 }
-                                val isTodayOrFuture = attDate >= DateUtil.todayIso()
+                                val isTodayOrFuture = attDate >= todayIso
                                 IconButton(
                                     onClick = {
                                         val next = DateUtil.shiftDateIso(attDate, 1)
-                                        if (next <= DateUtil.todayIso()) attDate = next
+                                        if (next <= todayIso) {
+                                            tickCrisp()
+                                            attDate = next
+                                        }
                                     },
                                     enabled = !isTodayOrFuture,
                                     modifier = Modifier.size(48.dp)
@@ -380,6 +448,113 @@ fun SiteDetailScreen(
                                         s.next,
                                         tint = if (isTodayOrFuture) KarkhanaColors.Slate300 else KarkhanaColors.Slate900
                                     )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            // Continuous 7-day horizontal scrubber: tap or slide thumb smoothly across days
+                            Surface(
+                                color = KarkhanaColors.SubtleBg,
+                                shape = RoundedCornerShape(14.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, KarkhanaColors.Slate200),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp)
+                                        .selectableGroup()
+                                        .onSizeChanged { scrubberWidthPx = it.width }
+                                        .pointerInput(windowDays, scrubberWidthPx) {
+                                            if (scrubberWidthPx <= 0) return@pointerInput
+                                            fun pickAt(x: Float) {
+                                                val idx = ((x / scrubberWidthPx.toFloat()) * windowDays.size)
+                                                    .toInt()
+                                                    .coerceIn(0, windowDays.lastIndex)
+                                                val candidate = windowDays[idx]
+                                                if (candidate != currentAttDate && candidate <= currentTodayIso) {
+                                                    tickCrisp()
+                                                    attDate = candidate
+                                                }
+                                            }
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { offset -> pickAt(offset.x) },
+                                                onHorizontalDrag = { change, _ ->
+                                                    change.consume()
+                                                    pickAt(change.position.x)
+                                                }
+                                            )
+                                        },
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    windowDays.forEach { day ->
+                                        val isSel = day == attDate
+                                        val dayNum = DateUtil.dayNumber(day)?.toString() ?: day.takeLast(2)
+                                        val wkLabel = DateUtil.shortWeekday(day, isHi)
+                                        val dayStatus = attStatusByDay[day]
+                                        val pillBg by animateColorAsState(
+                                            targetValue = if (isSel) KarkhanaColors.Lime else Color.Transparent,
+                                            animationSpec = Motion.quickTween(),
+                                            label = "scrubBg"
+                                        )
+                                        val dayFg = if (isSel) KarkhanaColors.OnLime else KarkhanaColors.Slate900
+                                        val wkFg = if (isSel) KarkhanaColors.OnLime else KarkhanaColors.Slate600
+                                        val dotColor = when (dayStatus) {
+                                            AttendanceStatus.PRESENT -> if (isSel) KarkhanaColors.OnLime else KarkhanaColors.Green700
+                                            AttendanceStatus.HALF_DAY -> if (isSel) KarkhanaColors.OnLime else KarkhanaColors.Amber700
+                                            AttendanceStatus.ABSENT -> if (isSel) KarkhanaColors.OnLime else KarkhanaColors.Red700
+                                            else -> Color.Transparent
+                                        }
+                                        val dayDesc = when (day) {
+                                            todayIso -> "${s.today}, ${DateUtil.formatDisplay(day)}"
+                                            DateUtil.yesterdayIso() -> "${s.yesterday}, ${DateUtil.formatDisplay(day)}"
+                                            else -> DateUtil.formatDisplay(day)
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 52.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(pillBg)
+                                                .semantics {
+                                                    role = Role.Tab
+                                                    selected = isSel
+                                                    contentDescription = dayDesc
+                                                }
+                                                .clickable {
+                                                    if (day != attDate) {
+                                                        tickCrisp()
+                                                        attDate = day
+                                                    }
+                                                }
+                                                .padding(vertical = 5.dp, horizontal = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = wkLabel,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = wkFg,
+                                                maxLines = 1
+                                            )
+                                            Spacer(Modifier.height(1.dp))
+                                            Text(
+                                                text = dayNum,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = dayFg,
+                                                maxLines = 1
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             if (displayedWorkers.isNotEmpty()) {
