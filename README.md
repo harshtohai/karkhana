@@ -9,17 +9,19 @@
 
 ## Download
 
-- **Direct APK Download (`v2.2.1`, ~1.75 MB):** [karkhana-v2.2.1.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.1/karkhana-v2.2.1.apk)
+- **Direct APK Download (`v2.2.2`):** [karkhana-v2.2.2.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.2/karkhana-v2.2.2.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `a6b886e1d8d14f46a35059cfa26694f6fe7d425ed2f0bafb37298b8b366f75f5`
-- **Signing note:** `v2.2.1` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from `v2.2.0` (release-signed) installs cleanly in place; from an older debug-signed APK, export a `.zip` backup in **Settings**, uninstall once, and install.
+- **SHA-256:** *(pending CI release build)*
+- **Signing note:** `v2.2.2` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from release-signed `v2.2.0`/`v2.2.1` installs cleanly in place.
 
 ---
 
 ## Features
 
+- **Launch Crash Hotfix (`v2.2.2`)**
+  - Fixed immediate cold-start crash (`java.lang.ClassFormatError: Too many arguments in method signature` in `Strings` after passing 255 fields in `v2.2.0`/`v2.2.1`) by converting `data class Strings` to `interface Strings` with `object EnStrings` / `object HiStrings`, plus permanent `MainActivitySmokeTest` (API 24 & API 34 launch verification).
 - **Reliability, Crash Fixes, A11y & Polish (`v2.2.1`)**
   - **Runtime & Data Integrity:** fixed `MIGRATION_1_2` v1→v2 upgrade mismatch, added legacy PNG launcher icons (`mdpi–xxxhdpi`) + distinct shortcut vectors for API 24–25, bundled allowlisted `prefs.json` in `.zip` backups with restore locking & `BackHandler`, fixed Recycle Bin photo GC / `takenAt` / FK checks, fixed `holdRepeat` coroutine leak, added `PhotoLightbox` pager/zoom disambiguation & `getOrNull` bounds guard, branched `WORKER_BONUS`/`WORKER_DEDUCTION` cleanly in PDF/PNG slips, and added `runSuspendCatching` (`CancellationException`-safe).
   - **UI, A11y & UX:** fixed Light/Sunlight `primary` (`#4D6B00` / `#000000`) & `mutedText` contrast, `ConfirmDeleteDialog` & `ABSENT` calendar contrast, `>=48.dp` touch targets & `>=12.sp` Devanagari floor, TalkBack semantics (`Role.Tab`, `Role.Switch`, `Role.Checkbox`, `heading()`, `Eye`/`EyeOff` privacy toggle, calendar day descriptions), sticky Save footers, `MoreVert` menu on `PaymentListCard`, `Empty Bin`/rate delete confirms, warm `onNewIntent` shortcuts, dark-mode logo border, and cold-start theme flash fix.
