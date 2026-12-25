@@ -13,8 +13,8 @@
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `3c5dfdbe86a305d244d72d468377a5b30bac6cef67add685e0b4de4e4e5b1d71`
-- **Signing note:** `v2.2.0` is signed with a debug key (add `KEYSTORE_BASE64` secrets for release signing; see [docs/release-signing.md](docs/release-signing.md)).
+- **SHA-256:** `4688a83b2614be8c1df15d4ad38236b4f412cd7ee88066c291ab8bd12be0a64b`
+- **Signing note:** `v2.2.0` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from an older debug-signed APK requires exporting a `.zip` backup in **Settings**, uninstalling once, and installing the release-signed APK.
 
 ---
 
