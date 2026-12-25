@@ -92,12 +92,37 @@ class AppPrefs(context: Context) {
         next
     }
 
+    fun removePinnedSite(siteId: Long): Set<Long> = synchronized(listLock) {
+        val next = readLongList(KEY_PINNED_SITES).toMutableSet()
+        if (next.remove(siteId)) {
+            writeLongList(KEY_PINNED_SITES, next.toList())
+        }
+        next
+    }
+
+    fun removeSiteOrderId(siteId: Long): List<Long> = synchronized(listLock) {
+        val current = readLongList(KEY_SITE_ORDER)
+        val next = current.filterNot { it == siteId }
+        if (next.size != current.size) {
+            writeLongList(KEY_SITE_ORDER, next)
+        }
+        next
+    }
+
     // --- Pinned Drawing / Reference Photos (zero migration) ---
     fun getPinnedPhotoIds(): Set<Long> = readLongList(KEY_PINNED_PHOTOS).toSet()
     fun togglePinnedPhoto(photoId: Long): Set<Long> = synchronized(listLock) {
         val next = readLongList(KEY_PINNED_PHOTOS).toMutableSet()
         if (!next.add(photoId)) next.remove(photoId)
         writeLongList(KEY_PINNED_PHOTOS, next.toList())
+        next
+    }
+
+    fun removePinnedPhoto(photoId: Long): Set<Long> = synchronized(listLock) {
+        val next = readLongList(KEY_PINNED_PHOTOS).toMutableSet()
+        if (next.remove(photoId)) {
+            writeLongList(KEY_PINNED_PHOTOS, next.toList())
+        }
         next
     }
 
@@ -111,43 +136,64 @@ class AppPrefs(context: Context) {
     }
 
     // --- 30-Day Recycle Bin (zero migration) ---
-    fun getRecycleBin(nowMs: Long = System.currentTimeMillis()): List<RecycleBinItem> = synchronized(listLock) {
-        val raw = prefs.getString(KEY_RECYCLE_BIN, null) ?: return@synchronized emptyList()
-        val parsed = runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { idx ->
-                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
-                val id = obj.optString("id").trim()
-                val kind = obj.optString("kind").trim()
-                val payload = obj.optString("payload")
-                val deletedAt = obj.optLong("deletedAtMs", 0L)
-                if (id.isEmpty() || kind.isEmpty() || deletedAt <= 0L) return@mapNotNull null
-                RecycleBinItem(
-                    id = id,
-                    kind = kind,
-                    title = obj.optString("title"),
-                    subtitle = obj.optString("subtitle"),
-                    payloadJson = payload,
-                    deletedAtMs = deletedAt
-                )
-            }
-        }.getOrDefault(emptyList())
-        val fresh = parsed.filter { nowMs - it.deletedAtMs <= RECYCLE_TTL_MS }
-            .sortedByDescending { it.deletedAtMs }
-            .take(RECYCLE_MAX_ITEMS)
-        if (fresh.size != parsed.size) saveRecycleBin(fresh)
-        fresh
-    }
+    fun extractRecyclePhotoPath(item: RecycleBinItem): String? = runCatching {
+        val obj = org.json.JSONObject(item.payloadJson)
+        val key = if (item.kind == "SITE_PHOTO") "photoPath" else "receiptPhotoPath"
+        obj.optString(key).trim().takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    fun getRecycleBin(nowMs: Long = System.currentTimeMillis()): List<RecycleBinItem> =
+        getRecycleBinWithEvicted(nowMs).first
+
+    fun getRecycleBinWithEvicted(nowMs: Long = System.currentTimeMillis()): Pair<List<RecycleBinItem>, List<String>> =
+        synchronized(listLock) {
+            val raw = prefs.getString(KEY_RECYCLE_BIN, null) ?: return@synchronized emptyList<RecycleBinItem>() to emptyList()
+            val parsed = runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { idx ->
+                    val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    val id = obj.optString("id").trim()
+                    val kind = obj.optString("kind").trim()
+                    val payload = obj.optString("payload")
+                    val deletedAt = obj.optLong("deletedAtMs", 0L)
+                    if (id.isEmpty() || kind.isEmpty() || deletedAt <= 0L) return@mapNotNull null
+                    RecycleBinItem(
+                        id = id,
+                        kind = kind,
+                        title = obj.optString("title"),
+                        subtitle = obj.optString("subtitle"),
+                        payloadJson = payload,
+                        deletedAtMs = deletedAt
+                    )
+                }
+            }.getOrDefault(emptyList())
+            val fresh = parsed.filter { nowMs - it.deletedAtMs <= RECYCLE_TTL_MS }
+                .sortedByDescending { it.deletedAtMs }
+                .take(RECYCLE_MAX_ITEMS)
+            val keptIds = fresh.mapTo(HashSet()) { it.id }
+            val evictedPhotos = parsed.filter { it.id !in keptIds }.mapNotNull { extractRecyclePhotoPath(it) }
+            if (fresh.size != parsed.size) saveRecycleBin(fresh)
+            fresh to evictedPhotos
+        }
 
     fun addRecycleBinItem(item: RecycleBinItem, nowMs: Long = System.currentTimeMillis()): List<RecycleBinItem> =
-        synchronized(listLock) {
-            val current = getRecycleBin(nowMs).toMutableList()
-            current.removeAll { it.id == item.id }
-            current.add(0, item)
-            val trimmed = current.take(RECYCLE_MAX_ITEMS)
-            saveRecycleBin(trimmed)
-            trimmed
-        }
+        addRecycleBinItemWithEvicted(item, nowMs).first
+
+    fun addRecycleBinItemWithEvicted(
+        item: RecycleBinItem,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<List<RecycleBinItem>, List<String>> = synchronized(listLock) {
+        val (existing, expiredPhotos) = getRecycleBinWithEvicted(nowMs)
+        val current = existing.toMutableList()
+        current.removeAll { it.id == item.id }
+        current.add(0, item)
+        val trimmed = current.take(RECYCLE_MAX_ITEMS)
+        val overflowPhotos = if (current.size > RECYCLE_MAX_ITEMS) {
+            current.drop(RECYCLE_MAX_ITEMS).mapNotNull { extractRecyclePhotoPath(it) }
+        } else emptyList()
+        saveRecycleBin(trimmed)
+        trimmed to (expiredPhotos + overflowPhotos).distinct()
+    }
 
     fun removeRecycleBinItem(id: String): List<RecycleBinItem> = synchronized(listLock) {
         val updated = getRecycleBin().filterNot { it.id == id }
@@ -155,9 +201,17 @@ class AppPrefs(context: Context) {
         updated
     }
 
-    fun clearRecycleBin(): List<RecycleBinItem> = synchronized(listLock) {
+    fun clearRecycleBin(): List<RecycleBinItem> {
+        clearRecycleBinReturningPhotos()
+        return emptyList()
+    }
+
+    fun clearRecycleBinReturningPhotos(): List<String> = synchronized(listLock) {
+        val existingPhotos = getRecycleBinWithEvicted().let { (fresh, evicted) ->
+            fresh.mapNotNull { extractRecyclePhotoPath(it) } + evicted
+        }.distinct()
         prefs.edit().remove(KEY_RECYCLE_BIN).apply()
-        emptyList()
+        existingPhotos
     }
 
     private fun saveRecycleBin(items: List<RecycleBinItem>) {
@@ -230,6 +284,77 @@ class AppPrefs(context: Context) {
 
     fun getLastBackupMs(): Long = prefs.getLong(KEY_LAST_BACKUP, 0L)
     fun setLastBackupMs(ms: Long) { prefs.edit().putLong(KEY_LAST_BACKUP, ms).apply() }
+
+    /** Exports allowlisted preferences as versioned JSON for inclusion in backup ZIPs. */
+    fun exportPrefsJson(): String = synchronized(listLock) {
+        val root = org.json.JSONObject()
+        root.put("version", 1)
+        root.put(KEY_LANG, prefs.getString(KEY_LANG, "en") ?: "en")
+        root.put(KEY_THEME_MODE, prefs.getString(KEY_THEME_MODE, "light") ?: "light")
+        root.put(KEY_LAST_BACKUP, prefs.getLong(KEY_LAST_BACKUP, 0L))
+        listOf(
+            KEY_ROLE_TAGS,
+            KEY_PAID_BY_TAGS,
+            KEY_CONSUMABLE_RATES,
+            KEY_SITE_ORDER,
+            KEY_PINNED_SITES,
+            KEY_PINNED_PHOTOS,
+            KEY_TEMP_WORKERS,
+            KEY_RECYCLE_BIN
+        ).forEach { key ->
+            prefs.getString(key, null)?.let { root.put(key, it) }
+        }
+        root.toString()
+    }
+
+    /** Restores allowlisted preferences from backup JSON safely; ignores unknown keys. */
+    fun importPrefsJson(jsonStr: String): Boolean = synchronized(listLock) {
+        runCatching {
+            val root = org.json.JSONObject(jsonStr)
+            val editor = prefs.edit()
+            val lang = root.optString(KEY_LANG, "")
+            if (lang == "en" || lang == "hi") editor.putString(KEY_LANG, lang)
+            val theme = root.optString(KEY_THEME_MODE, "")
+            if (theme in setOf("light", "dark", "sunlight", "system")) {
+                editor.putString(KEY_THEME_MODE, theme)
+            }
+            if (root.has(KEY_LAST_BACKUP)) {
+                editor.putLong(KEY_LAST_BACKUP, root.optLong(KEY_LAST_BACKUP, 0L).coerceAtLeast(0L))
+            }
+            val arrayKeys = listOf(
+                KEY_ROLE_TAGS,
+                KEY_PAID_BY_TAGS,
+                KEY_CONSUMABLE_RATES,
+                KEY_SITE_ORDER,
+                KEY_PINNED_SITES,
+                KEY_PINNED_PHOTOS,
+                KEY_TEMP_WORKERS,
+                KEY_RECYCLE_BIN
+            )
+            for (key in arrayKeys) {
+                if (root.has(key) && !root.isNull(key)) {
+                    val rawArr = root.optString(key, "")
+                    // Validate JSON array syntax before persisting
+                    JSONArray(rawArr)
+                    editor.putString(key, rawArr)
+                } else {
+                    editor.remove(key)
+                }
+            }
+            editor.commit()
+        }.getOrDefault(false)
+    }
+
+    /** Clears row-ID-bound prefs & Recycle Bin when restoring a legacy v1 backup without prefs.json. */
+    fun clearIdBoundPrefs() = synchronized(listLock) {
+        prefs.edit()
+            .remove(KEY_SITE_ORDER)
+            .remove(KEY_PINNED_SITES)
+            .remove(KEY_PINNED_PHOTOS)
+            .remove(KEY_TEMP_WORKERS)
+            .remove(KEY_RECYCLE_BIN)
+            .commit()
+    }
 
     private val listLock = Any()
 

@@ -81,7 +81,7 @@ object AppIcons {
         icon("Workers") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
                 moveTo(16f, 21f); lineTo(16f, 19f); curveTo(16f, 16.8f, 14.2f, 15f, 12f, 15f); lineTo(7f, 15f); curveTo(4.8f, 15f, 3f, 16.8f, 3f, 19f); lineTo(3f, 21f)
-                moveTo(9.5f, 11f); arcTo(3.5f, 3.5f, 0f, true, true, 9.49f, 11f)
+                moveTo(9.5f, 4f); arcTo(3.5f, 3.5f, 0f, true, true, 9.5f, 11f); arcTo(3.5f, 3.5f, 0f, true, true, 9.5f, 4f); close()
                 moveTo(21f, 21f); lineTo(21f, 19f); curveTo(21f, 17.3f, 19.9f, 15.8f, 18.3f, 15.3f)
                 moveTo(16f, 4.3f); arcTo(3.2f, 3.2f, 0f, false, true, 16f, 10.7f)
             }
@@ -92,7 +92,7 @@ object AppIcons {
         icon("Person") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
                 moveTo(20f, 21f); lineTo(20f, 19f); curveTo(20f, 16.8f, 18.2f, 15f, 16f, 15f); lineTo(8f, 15f); curveTo(5.8f, 15f, 4f, 16.8f, 4f, 19f); lineTo(4f, 21f)
-                moveTo(12f, 11f); arcTo(4f, 4f, 0f, true, true, 11.99f, 11f)
+                moveTo(12f, 3f); arcTo(4f, 4f, 0f, true, true, 12f, 11f); arcTo(4f, 4f, 0f, true, true, 12f, 3f); close()
             }
         }
     }
@@ -148,7 +148,7 @@ object AppIcons {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
                 moveTo(4f, 8f); lineTo(7.5f, 8f); lineTo(9f, 5f); lineTo(15f, 5f); lineTo(16.5f, 8f); lineTo(20f, 8f)
                 lineTo(20f, 19f); lineTo(4f, 19f); close()
-                moveTo(12f, 16f); arcTo(3f, 3f, 0f, true, true, 11.99f, 16f)
+                moveTo(12f, 10f); arcTo(3f, 3f, 0f, true, true, 12f, 16f); arcTo(3f, 3f, 0f, true, true, 12f, 10f); close()
             }
         }
     }
@@ -158,7 +158,7 @@ object AppIcons {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
                 moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 19f); lineTo(4f, 19f); close()
                 moveTo(4f, 16f); lineTo(9f, 11f); lineTo(14f, 16f); lineTo(17f, 13f); lineTo(20f, 16f)
-                moveTo(8.5f, 9.5f); arcTo(1.2f, 1.2f, 0f, true, true, 8.49f, 9.5f)
+                moveTo(8.5f, 7.1f); arcTo(1.2f, 1.2f, 0f, true, true, 8.5f, 9.5f); arcTo(1.2f, 1.2f, 0f, true, true, 8.5f, 7.1f); close()
             }
         }
     }
@@ -177,9 +177,9 @@ object AppIcons {
     val Share: ImageVector by lazy {
         icon("Share") {
             path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-                moveTo(18f, 8f); arcTo(2.5f, 2.5f, 0f, true, true, 17.99f, 8f)
-                moveTo(6f, 14.5f); arcTo(2.5f, 2.5f, 0f, true, true, 5.99f, 14.5f)
-                moveTo(18f, 21f); arcTo(2.5f, 2.5f, 0f, true, true, 17.99f, 21f)
+                moveTo(18f, 3f); arcTo(2.5f, 2.5f, 0f, true, true, 18f, 8f); arcTo(2.5f, 2.5f, 0f, true, true, 18f, 3f); close()
+                moveTo(6f, 9.5f); arcTo(2.5f, 2.5f, 0f, true, true, 6f, 14.5f); arcTo(2.5f, 2.5f, 0f, true, true, 6f, 9.5f); close()
+                moveTo(18f, 16f); arcTo(2.5f, 2.5f, 0f, true, true, 18f, 21f); arcTo(2.5f, 2.5f, 0f, true, true, 18f, 16f); close()
                 moveTo(8.2f, 11f); lineTo(15.8f, 6.8f)
                 moveTo(8.2f, 13f); lineTo(15.8f, 17.2f)
             }
@@ -189,7 +189,7 @@ object AppIcons {
     val Settings: ImageVector by lazy {
         icon("Settings") {
             // Symmetric rounded 8-tooth precision gear + closed circular core
-            path(stroke = stroke, strokeLineWidth = 1.85f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
                 moveTo(12f, 15.1f)
                 arcTo(3.1f, 3.1f, 0f, true, true, 12f, 8.9f)
                 arcTo(3.1f, 3.1f, 0f, true, true, 12f, 15.1f)
@@ -395,6 +395,79 @@ object AppIcons {
                 arcTo(10f, 10f, 0f, false, false, 12f, 2f)
                 lineTo(12f, 12f)
                 close()
+            }
+        }
+    }
+
+    val ArrowUp: ImageVector by lazy {
+        icon("ArrowUp") {
+            path(stroke = stroke, strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 19f); lineTo(12f, 5f)
+                moveTo(6f, 11f); lineTo(12f, 5f); lineTo(18f, 11f)
+            }
+        }
+    }
+
+    val ArrowDown: ImageVector by lazy {
+        icon("ArrowDown") {
+            path(stroke = stroke, strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 5f); lineTo(12f, 19f)
+                moveTo(6f, 13f); lineTo(12f, 19f); lineTo(18f, 13f)
+            }
+        }
+    }
+
+    val Pin: ImageVector by lazy {
+        icon("Pin") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(9f, 4f); lineTo(15f, 4f)
+                moveTo(10f, 4f); lineTo(9f, 10f); lineTo(6f, 13f); lineTo(6f, 14.5f); lineTo(18f, 14.5f); lineTo(18f, 13f); lineTo(15f, 10f); lineTo(14f, 4f)
+                moveTo(12f, 14.5f); lineTo(12f, 20.5f)
+            }
+        }
+    }
+
+    val Eye: ImageVector by lazy {
+        icon("Eye") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(2.5f, 12f)
+                curveTo(5.2f, 6.8f, 8.6f, 5f, 12f, 5f)
+                curveTo(15.4f, 5f, 18.8f, 6.8f, 21.5f, 12f)
+                curveTo(18.8f, 17.2f, 15.4f, 19f, 12f, 19f)
+                curveTo(8.6f, 19f, 5.2f, 17.2f, 2.5f, 12f)
+                close()
+                moveTo(12f, 9f)
+                arcTo(3f, 3f, 0f, true, true, 12f, 15f)
+                arcTo(3f, 3f, 0f, true, true, 12f, 9f)
+                close()
+            }
+        }
+    }
+
+    val EyeOff: ImageVector by lazy {
+        icon("EyeOff") {
+            path(stroke = stroke, strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(3f, 3f); lineTo(21f, 21f)
+                moveTo(10.6f, 10.6f)
+                arcTo(3f, 3f, 0f, false, false, 14.8f, 14.8f)
+                moveTo(9.9f, 5.3f)
+                curveTo(10.6f, 5.1f, 11.3f, 5f, 12f, 5f)
+                curveTo(15.4f, 5f, 18.8f, 6.8f, 21.5f, 12f)
+                curveTo(20.6f, 13.7f, 19.6f, 15.1f, 18.4f, 16.2f)
+                moveTo(6.1f, 7.3f)
+                curveTo(4.7f, 8.5f, 3.5f, 10.1f, 2.5f, 12f)
+                curveTo(5.2f, 17.2f, 8.6f, 19f, 12f, 19f)
+                curveTo(13.5f, 19f, 14.9f, 18.6f, 16.3f, 17.9f)
+            }
+        }
+    }
+
+    val MoreVert: ImageVector by lazy {
+        icon("MoreVert") {
+            path(fill = stroke) {
+                moveTo(12f, 5f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 8.2f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 5f); close()
+                moveTo(12f, 10.4f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 13.6f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 10.4f); close()
+                moveTo(12f, 15.8f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 19f); arcTo(1.6f, 1.6f, 0f, true, true, 12f, 15.8f); close()
             }
         }
     }

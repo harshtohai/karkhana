@@ -4,11 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,6 +22,7 @@ import com.karkhana.app.ui.state.KarkhanaUiState
 import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.theme.KarkhanaColors
+import kotlinx.coroutines.launch
 
 @Composable
 fun MachinesDirectoryScreen(
@@ -30,9 +34,17 @@ fun MachinesDirectoryScreen(
     onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedState by rememberSaveable { mutableStateOf("__ALL__") }
     var moveTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val listState = rememberLazyListState()
+    val fabExpanded by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80
+        }
+    }
 
     val filtered = remember(state.machines, query, selectedState) {
         state.machines.filter { m ->
@@ -45,17 +57,19 @@ fun MachinesDirectoryScreen(
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             KarkhanaTopBar(title = "${s.allMachines} (${state.machines.size})", onBack = onBack)
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddMachine,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                expanded = fabExpanded,
+                shape = RoundedCornerShape(999.dp),
                 containerColor = KarkhanaColors.Lime,
                 contentColor = KarkhanaColors.OnLime,
-                icon = { Icon(AppIcons.Add, null) },
-                text = { Text(s.addMachine, fontWeight = FontWeight.SemiBold) }
+                icon = { Icon(AppIcons.Add, s.addMachine) },
+                text = { Text(s.addMachine, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
         }
     ) { padding ->
@@ -67,17 +81,31 @@ fun MachinesDirectoryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(s.searchHint) },
-                leadingIcon = { Icon(AppIcons.Search, null) },
+                placeholder = {
+                    Text(
+                        s.searchHint,
+                        color = KarkhanaColors.Slate600,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(20.dp)) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Close, s.clearSearch)
+                            Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600)
                         }
                     }
                 } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = KarkhanaColors.CardWhite,
+                    unfocusedContainerColor = KarkhanaColors.CardWhite,
+                    focusedBorderColor = KarkhanaColors.Slate300,
+                    unfocusedBorderColor = KarkhanaColors.Slate200
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
             ChipSelectRow(
                 items = listOf("__ALL__") + MachineState.ALL,
@@ -86,6 +114,7 @@ fun MachinesDirectoryScreen(
                 onSelect = { selectedState = it }
             )
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 92.dp, top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -105,6 +134,7 @@ fun MachinesDirectoryScreen(
                     items(filtered, key = { it.id }) { m ->
                         val (label, fg, bg) = machineStateStyle(m.state, s)
                         var showMachineMenu by remember { mutableStateOf(false) }
+                        val clickableSite = onOpenSite != null
                         Box(modifier = Modifier.fillMaxWidth()) {
                             KarkhanaCard(
                                 onClick = { onOpenMachine(m.id) },
@@ -132,28 +162,44 @@ fun MachinesDirectoryScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            StatusPill(label, fg, bg)
-                                            val clickableSite = onOpenSite != null
+                                        StatusPill(label, fg, bg)
+                                        if (clickableSite) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable { onOpenSite?.invoke(m.currentSiteId) }
+                                                    .padding(horizontal = 4.dp)
+                                            ) {
+                                                Icon(AppIcons.Site, null, tint = KarkhanaColors.Blue700, modifier = Modifier.size(14.dp))
+                                                Text(
+                                                    state.siteName(m.currentSiteId, s),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = KarkhanaColors.Blue700,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        } else {
                                             Text(
                                                 state.siteName(m.currentSiteId, s),
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
-                                                fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
+                                                color = KarkhanaColors.Slate600,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .weight(1f, fill = false)
-                                                    .let { if (clickableSite) it.clickable { onOpenSite?.invoke(m.currentSiteId) } else it }
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                     OutlinedButton(
                                         onClick = { moveTargetId = m.id },
                                         modifier = Modifier.heightIn(min = 48.dp),
-                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp)
                                     ) {
-                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(18.dp))
+                                        Icon(AppIcons.Swap, s.moveMachine, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(s.moveShort, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -178,7 +224,23 @@ fun MachinesDirectoryScreen(
                                         },
                                         onClick = {
                                             showMachineMenu = false
-                                            vm.updateMachineStateQuick(m, st)
+                                            val stLbl = machineStateLabel(st, s)
+                                            vm.updateMachineStateQuick(
+                                                m,
+                                                st,
+                                                onDone = {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar("${m.name}: $stLbl")
+                                                    }
+                                                },
+                                                onError = {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar(s.actionFailed)
+                                                    }
+                                                }
+                                            )
                                         }
                                     )
                                 }
@@ -190,20 +252,32 @@ fun MachinesDirectoryScreen(
         }
     }
 
-    moveTargetId?.let { id ->
-        val m = state.machines.firstOrNull { it.id == id }
-        if (m == null) {
-            moveTargetId = null
-        } else {
-            MoveMachineSheet(
-                machine = m,
-                state = state,
-                onMove = { to, st, note, photo ->
-                    vm.moveMachine(m, to, st, note, photo)
-                    moveTargetId = null
-                },
-                onDismiss = { moveTargetId = null }
-            )
-        }
+    val moveMachine = moveTargetId?.let { id -> state.machines.firstOrNull { it.id == id } }
+    LaunchedEffect(moveTargetId, moveMachine) {
+        if (moveTargetId != null && moveMachine == null) moveTargetId = null
+    }
+    if (moveMachine != null) {
+        MoveMachineSheet(
+            machine = moveMachine,
+            state = state,
+            onMove = { to, st, note, photo ->
+                vm.moveMachine(
+                    moveMachine,
+                    to,
+                    st,
+                    note,
+                    photo,
+                    onDone = { moveTargetId = null },
+                    onError = {
+                        moveTargetId = null
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { moveTargetId = null }
+        )
     }
 }

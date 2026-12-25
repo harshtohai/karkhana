@@ -5,7 +5,7 @@
     <shortcut
         android:shortcutId="attendance"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/ic_shortcut_attendance"
         android:shortcutShortLabel="@string/shortcut_attendance"
         android:shortcutLongLabel="@string/shortcut_attendance">
         <intent
@@ -18,7 +18,7 @@
     <shortcut
         android:shortcutId="payment"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/ic_shortcut_payment"
         android:shortcutShortLabel="@string/shortcut_payment"
         android:shortcutLongLabel="@string/shortcut_payment">
         <intent
@@ -31,7 +31,7 @@
     <shortcut
         android:shortcutId="photo"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/ic_shortcut_photo"
         android:shortcutShortLabel="@string/shortcut_photo"
         android:shortcutLongLabel="@string/shortcut_photo">
         <intent

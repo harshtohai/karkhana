@@ -2,8 +2,10 @@ package com.karkhana.app.ui.state
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.karkhana.app.KarkhanaApp
 import com.karkhana.app.data.db.*
 import com.karkhana.app.data.prefs.AppThemeMode
@@ -14,13 +16,25 @@ import com.karkhana.app.data.repository.KarkhanaRepository
 import com.karkhana.app.data.repository.WorkerLedgerSummary
 import com.karkhana.app.ui.strings.AppLang
 import com.karkhana.app.ui.strings.Strings
+import com.karkhana.app.ui.strings.stringsFor
 import com.karkhana.app.util.BackupManager
 import com.karkhana.app.util.DateUtil
+import com.karkhana.app.util.MoneyUtil
+import com.karkhana.app.util.PhotoStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+private inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (ce: CancellationException) {
+    throw ce
+} catch (t: Throwable) {
+    Result.failure(t)
+}
 
 data class KarkhanaUiState(
     val sites: List<SiteEntity> = emptyList(),
@@ -184,7 +198,9 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
 
         collectJob = viewModelScope.launch {
             combine(coreFlow, opsFlow, repo.sitePhotosFlow) { core, ops, sitePhotos -> Triple(core, ops, sitePhotos) }
-                .catch { /* keep last good state instead of crashing UI */ }
+                .catch { e ->
+                    Log.w("KarkhanaViewModel", "Database observation error", e)
+                }
                 .collect { (core, ops, sitePhotos) ->
                     _uiState.update {
                         it.copy(
@@ -203,6 +219,84 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
         }
+    }
+
+    private fun refreshPrefsIntoState() {
+        synchronized(tagLock) {
+            _uiState.update {
+                it.copy(
+                    lang = prefs.getLang(),
+                    themeMode = prefs.getThemeMode(),
+                    roleTags = prefs.getRoleTags(),
+                    paidByTags = prefs.getPaidByTags(),
+                    consumableRates = prefs.getConsumableRates(),
+                    siteOrderIds = prefs.getSiteOrderIds(),
+                    pinnedSiteIds = prefs.getPinnedSiteIds(),
+                    pinnedPhotoIds = prefs.getPinnedPhotoIds(),
+                    tempWorkerIds = prefs.getTempWorkerIds(),
+                    recycleBinItems = prefs.getRecycleBin(),
+                    lastBackupMs = prefs.getLastBackupMs()
+                )
+            }
+        }
+    }
+
+    private fun pruneSitePrefsLocked(siteId: Long) {
+        if (siteId in prefs.getPinnedSiteIds()) {
+            val updatedPins = prefs.togglePinnedSite(siteId)
+            _uiState.update { it.copy(pinnedSiteIds = updatedPins) }
+        }
+        val order = prefs.getSiteOrderIds()
+        if (siteId in order) {
+            val updatedOrder = order.filterNot { it == siteId }
+            prefs.setSiteOrderIds(updatedOrder)
+            _uiState.update { it.copy(siteOrderIds = updatedOrder) }
+        }
+    }
+
+    private fun pruneTempWorkerPrefLocked(workerId: Long) {
+        if (workerId in prefs.getTempWorkerIds()) {
+            val updated = prefs.setTempWorker(workerId, false)
+            _uiState.update { it.copy(tempWorkerIds = updated) }
+        }
+    }
+
+    private fun prunePinnedPhotoPrefLocked(photoId: Long) {
+        if (photoId in prefs.getPinnedPhotoIds()) {
+            val updated = prefs.togglePinnedPhoto(photoId)
+            _uiState.update { it.copy(pinnedPhotoIds = updated) }
+        }
+    }
+
+    private fun photoPathFromBinItem(item: RecycleBinItem): String? = runCatching {
+        val obj = org.json.JSONObject(item.payloadJson)
+        when (item.kind) {
+            "PAYMENT" -> obj.optString("receiptPhotoPath").takeIf { it.isNotBlank() }
+            "SITE_PHOTO" -> obj.optString("photoPath").takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun isPhotoReferencedInStateOrBin(path: String, remainingBin: List<RecycleBinItem>): Boolean {
+        val snap = _uiState.value
+        val inDb = snap.sites.any { it.photoPath == path } ||
+            snap.workers.any { it.photoPath == path } ||
+            snap.machines.any { it.photoPath == path } ||
+            snap.machineTransfers.any { it.photoPath == path } ||
+            snap.payments.any { it.receiptPhotoPath == path } ||
+            snap.sitePhotos.any { it.photoPath == path }
+        if (inDb) return true
+        return remainingBin.any { photoPathFromBinItem(it) == path }
+    }
+
+    private fun deleteUnreferencedBinPhotos(removedItems: List<RecycleBinItem>, remainingBin: List<RecycleBinItem>) {
+        removedItems.mapNotNull { photoPathFromBinItem(it) }
+            .distinct()
+            .forEach { path ->
+                if (!isPhotoReferencedInStateOrBin(path, remainingBin)) {
+                    PhotoStore.deletePhoto(app, path)
+                }
+            }
     }
 
     // --- Preferences ---
@@ -228,7 +322,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
 
     fun assignWorkerToSite(worker: WorkerEntity, siteId: Long, onDone: () -> Unit = {}, onError: () -> Unit = {}) {
         viewModelScope.launch {
-            runCatching { repo.assignWorkerToSite(worker, siteId) }
+            runSuspendCatching { repo.assignWorkerToSite(worker, siteId) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }
@@ -284,7 +378,16 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     ) {
         if (site.isGodown) return
         val nextStatus = if (archived) SiteStatus.ARCHIVED else SiteStatus.ACTIVE
-        saveSite(site.copy(status = nextStatus), onDone = { onDone() }, onError = onError)
+        saveSite(
+            site.copy(status = nextStatus),
+            onDone = {
+                if (archived) {
+                    synchronized(tagLock) { pruneSitePrefsLocked(site.id) }
+                }
+                onDone()
+            },
+            onError = onError
+        )
     }
 
     fun togglePinSite(siteId: Long) {
@@ -303,14 +406,19 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun moveSiteInOrder(siteId: Long, delta: Int) {
-        val current = _uiState.value.orderedVisibleRealSites.map { it.id }.toMutableList()
-        val idx = current.indexOf(siteId)
+        val snap = _uiState.value
+        val ordered = snap.orderedVisibleRealSites
+        val isPinned = siteId in snap.pinnedSiteIds
+        val pinnedGroup = ordered.filter { it.id in snap.pinnedSiteIds }.map { it.id }.toMutableList()
+        val unpinnedGroup = ordered.filterNot { it.id in snap.pinnedSiteIds }.map { it.id }.toMutableList()
+        val group = if (isPinned) pinnedGroup else unpinnedGroup
+        val idx = group.indexOf(siteId)
         if (idx < 0) return
-        val target = (idx + delta).coerceIn(0, current.lastIndex)
+        val target = (idx + delta).coerceIn(0, group.lastIndex)
         if (target == idx) return
-        val moved = current.removeAt(idx)
-        current.add(target, moved)
-        saveSiteOrder(current)
+        val moved = group.removeAt(idx)
+        group.add(target, moved)
+        saveSiteOrder(pinnedGroup + unpinnedGroup)
     }
 
     fun togglePinPhoto(photoId: Long) {
@@ -328,40 +436,49 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {},
         onError: () -> Unit = {}
     ) {
-        if (name.isBlank() || dailyWagePaise <= 0L) return
+        if (name.isBlank() || dailyWagePaise <= 0L || siteId <= 0L) {
+            onError()
+            return
+        }
         viewModelScope.launch {
-            runCatching {
+            val lang = _uiState.value.lang
+            val note = if (lang == AppLang.HI) "अस्थायी / बदली दैनिक भुगतान" else "Temp / Badli daily payout"
+            runSuspendCatching {
                 val today = DateUtil.todayIso()
-                val workerId = repo.saveWorker(
-                    existing = null,
-                    name = name.trim(),
-                    phone = "",
-                    roleTag = "Helper",
-                    photoPath = null,
-                    currentSiteId = siteId,
-                    dailyWagePaise = dailyWagePaise,
-                    wageEffectiveFrom = today
-                )
+                val paidBy = _uiState.value.paidByTags.firstOrNull() ?: "Self"
+                val workerId = repo.db.withTransaction {
+                    val wid = repo.saveWorker(
+                        existing = null,
+                        name = name.trim(),
+                        phone = "",
+                        roleTag = "Helper",
+                        photoPath = null,
+                        currentSiteId = siteId,
+                        dailyWagePaise = dailyWagePaise,
+                        wageEffectiveFrom = today
+                    )
+                    repo.setAttendance(wid, siteId, today, AttendanceStatus.PRESENT)
+                    if (paidCashToday) {
+                        repo.savePayment(
+                            PaymentEntity(
+                                siteId = siteId,
+                                workerId = wid,
+                                direction = PaymentDirection.OUT,
+                                category = PaymentCategory.WAGE_SETTLEMENT,
+                                amountPaise = dailyWagePaise,
+                                mode = PaymentMode.CASH,
+                                partyName = name.trim(),
+                                paidByTag = paidBy,
+                                refNote = note,
+                                date = today
+                            )
+                        )
+                    }
+                    wid
+                }
                 synchronized(tagLock) {
                     val updatedTemps = prefs.setTempWorker(workerId, true)
                     _uiState.update { it.copy(tempWorkerIds = updatedTemps) }
-                }
-                repo.setAttendance(workerId, siteId, today, AttendanceStatus.PRESENT)
-                if (paidCashToday) {
-                    repo.savePayment(
-                        PaymentEntity(
-                            siteId = siteId,
-                            workerId = workerId,
-                            direction = PaymentDirection.OUT,
-                            category = PaymentCategory.WAGE_SETTLEMENT,
-                            amountPaise = dailyWagePaise,
-                            mode = PaymentMode.CASH,
-                            partyName = name.trim(),
-                            paidByTag = _uiState.value.paidByTags.firstOrNull() ?: "Self",
-                            refNote = "Temp / Badli daily payout",
-                            date = today
-                        )
-                    )
                 }
             }.onSuccess { onDone() }
                 .onFailure { onError() }
@@ -375,7 +492,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onError: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
                 repo.saveMachine(
                     existing = machine,
                     name = machine.name,
@@ -409,7 +526,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.saveSite(site) }
+            runSuspendCatching { repo.saveSite(site) }
                 .onSuccess { id -> onDone(id) }
                 .onFailure { onError() }
         }
@@ -421,8 +538,15 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deleteSite(site) }
-                .onSuccess { deleted -> if (deleted) onDone() else onError() }
+            runSuspendCatching { repo.deleteSite(site) }
+                .onSuccess { deleted ->
+                    if (deleted) {
+                        synchronized(tagLock) { pruneSitePrefsLocked(site.id) }
+                        onDone()
+                    } else {
+                        onError()
+                    }
+                }
                 .onFailure { onError() }
         }
     }
@@ -441,7 +565,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
                 repo.saveWorker(existing, name, phone, roleTag, photoPath, siteId, dailyWagePaise, effectiveFrom)
             }.onSuccess { id ->
                 if (roleTag.isNotBlank()) addRoleTag(roleTag)
@@ -458,7 +582,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.addWageRate(workerId, ratePaise, effectiveFrom) }
+            runSuspendCatching { repo.addWageRate(workerId, ratePaise, effectiveFrom) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }
@@ -470,8 +594,11 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deleteWorker(worker) }
-                .onSuccess { onDone() }
+            runSuspendCatching { repo.deleteWorker(worker) }
+                .onSuccess {
+                    synchronized(tagLock) { pruneTempWorkerPrefLocked(worker.id) }
+                    onDone()
+                }
                 .onFailure { onError() }
         }
     }
@@ -486,7 +613,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onSavedWithUndo: (previous: AttendanceEntity?) -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.setAttendance(workerId, siteId, date, status) }
+            runSuspendCatching { repo.setAttendance(workerId, siteId, date, status) }
                 .onSuccess { prev -> onSavedWithUndo(prev) }
                 .onFailure { onError() }
         }
@@ -494,7 +621,8 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
 
     fun undoAttendance(previous: AttendanceEntity?, workerId: Long, date: String) {
         viewModelScope.launch {
-            runCatching { repo.restoreAttendance(previous, workerId, date) }
+            runSuspendCatching { repo.restoreAttendance(previous, workerId, date) }
+                .onFailure { Log.w("KarkhanaViewModel", "Undo attendance failed", it) }
         }
     }
 
@@ -506,7 +634,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDoneWithPrevious: (List<Pair<Long, AttendanceEntity?>>) -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.markAllPresentOnSite(workers, siteId, date) }
+            runSuspendCatching { repo.markAllPresentOnSite(workers, siteId, date) }
                 .onSuccess { onDoneWithPrevious(it) }
                 .onFailure { onError() }
         }
@@ -515,15 +643,8 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     fun undoMarkAllPresentSnapshots(previousByWorker: List<Pair<Long, AttendanceEntity?>>, date: String) {
         viewModelScope.launch {
             previousByWorker.forEach { (wid, prev) ->
-                runCatching { repo.restoreAttendance(prev, wid, date) }
-            }
-        }
-    }
-
-    fun undoMarkAllPresent(newlyMarkedWorkerIds: List<Long>, date: String) {
-        viewModelScope.launch {
-            newlyMarkedWorkerIds.forEach { wid ->
-                runCatching { repo.restoreAttendance(null, wid, date) }
+                runSuspendCatching { repo.restoreAttendance(prev, wid, date) }
+                    .onFailure { Log.w("KarkhanaViewModel", "Undo mark-all failed for worker $wid", it) }
             }
         }
     }
@@ -542,7 +663,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
                 repo.saveMachine(existing, name, typeTag, serialNo, state, locationSiteId, photoPath, notes)
             }.onSuccess { id -> onDone(id) }
                 .onFailure { onError() }
@@ -559,7 +680,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.moveMachine(machine, toSiteId, newState, note, photoPath) }
+            runSuspendCatching { repo.moveMachine(machine, toSiteId, newState, note, photoPath) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }
@@ -567,7 +688,8 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
 
     fun updateMachineState(machine: MachineEntity, state: String) {
         viewModelScope.launch {
-            runCatching { repo.updateMachineState(machine, state) }
+            runSuspendCatching { repo.updateMachineState(machine, state) }
+                .onFailure { Log.w("KarkhanaViewModel", "Update machine state failed", it) }
         }
     }
 
@@ -577,7 +699,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deleteMachine(machine) }
+            runSuspendCatching { repo.deleteMachine(machine) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }
@@ -601,7 +723,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         val cleanUnit = unit.trim().ifEmpty { "pcs" }
         val safeQty = if (initialQty.isFinite() && initialQty >= 0.0) initialQty else 0.0
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
                 repo.createConsumableWithInitialLog(
                     siteId = siteId,
                     name = cleanName,
@@ -638,7 +760,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             return
         }
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
                 repo.logConsumableMovement(
                     consumable = consumable,
                     direction = direction,
@@ -663,7 +785,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.deleteConsumable(item) }
+            runSuspendCatching { repo.deleteConsumable(item) }
                 .onSuccess { onDone() }
                 .onFailure { onError() }
         }
@@ -676,7 +798,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.savePayment(payment) }
+            runSuspendCatching { repo.savePayment(payment) }
                 .onSuccess {
                     if (payment.paidByTag.isNotBlank()) addPaidByTag(payment.paidByTag)
                     onDone()
@@ -691,7 +813,9 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
+                val snap = _uiState.value
+                val s = stringsFor(snap.lang)
                 val obj = org.json.JSONObject().apply {
                     put("siteId", payment.siteId)
                     if (payment.workerId != null) put("workerId", payment.workerId)
@@ -707,17 +831,26 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
                     put("date", payment.date)
                 }
                 repo.deletePayment(payment, deletePhotoFile = false)
-                val siteLbl = _uiState.value.siteName(payment.siteId)
+                val siteLbl = snap.siteName(payment.siteId, s)
+                val catLbl = com.karkhana.app.ui.components.paymentCategoryLabel(payment.category, s)
                 val item = RecycleBinItem(
                     id = "pay_${payment.id}_${System.currentTimeMillis()}",
                     kind = "PAYMENT",
-                    title = "${com.karkhana.app.util.MoneyUtil.formatPaise(payment.amountPaise)} • ${payment.category.replace('_', ' ')}",
+                    title = "${MoneyUtil.formatPaise(payment.amountPaise)} • $catLbl",
                     subtitle = "$siteLbl • ${payment.date}${if (payment.partyName.isNotBlank()) " • ${payment.partyName}" else ""}",
                     payloadJson = obj.toString()
                 )
-                synchronized(tagLock) {
-                    val updated = prefs.addRecycleBinItem(item)
-                    _uiState.update { it.copy(recycleBinItems = updated) }
+                val (evicted, updated) = synchronized(tagLock) {
+                    val before = prefs.getRecycleBin()
+                    val after = prefs.addRecycleBinItem(item)
+                    _uiState.update { it.copy(recycleBinItems = after) }
+                    val afterIds = after.map { it.id }.toSet()
+                    before.filterNot { it.id in afterIds } to after
+                }
+                if (evicted.isNotEmpty()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        deleteUnreferencedBinPhotos(evicted, updated)
+                    }
                 }
             }.onSuccess { onDone() }
                 .onFailure { onError() }
@@ -733,7 +866,7 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching { repo.addSitePhoto(siteId, photoPath, caption) }
+            runSuspendCatching { repo.addSitePhoto(siteId, photoPath, caption) }
                 .onSuccess { id -> if (id > 0L) onDone() else onError() }
                 .onFailure { onError() }
         }
@@ -745,24 +878,36 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            runCatching {
+            runSuspendCatching {
+                val snap = _uiState.value
+                val s = stringsFor(snap.lang)
                 val obj = org.json.JSONObject().apply {
                     put("siteId", photo.siteId)
                     put("photoPath", photo.photoPath)
                     put("caption", photo.caption)
+                    put("takenAt", photo.takenAt)
                 }
                 repo.deleteSitePhoto(photo, deletePhotoFile = false)
-                val siteLbl = _uiState.value.siteName(photo.siteId)
+                val siteLbl = snap.siteName(photo.siteId, s)
                 val item = RecycleBinItem(
                     id = "photo_${photo.id}_${System.currentTimeMillis()}",
                     kind = "SITE_PHOTO",
-                    title = photo.caption.ifBlank { "Work Photo" },
+                    title = photo.caption.ifBlank { s.workPhotos },
                     subtitle = "$siteLbl • ${DateUtil.formatShortDateFromMs(photo.takenAt)}",
                     payloadJson = obj.toString()
                 )
-                synchronized(tagLock) {
-                    val updated = prefs.addRecycleBinItem(item)
-                    _uiState.update { it.copy(recycleBinItems = updated) }
+                val (evicted, updated) = synchronized(tagLock) {
+                    prunePinnedPhotoPrefLocked(photo.id)
+                    val before = prefs.getRecycleBin()
+                    val after = prefs.addRecycleBinItem(item)
+                    _uiState.update { it.copy(recycleBinItems = after) }
+                    val afterIds = after.map { it.id }.toSet()
+                    before.filterNot { it.id in afterIds } to after
+                }
+                if (evicted.isNotEmpty()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        deleteUnreferencedBinPhotos(evicted, updated)
+                    }
                 }
             }.onSuccess { onDone() }
                 .onFailure { onError() }
@@ -772,18 +917,35 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
     fun restoreRecycleItem(
         item: RecycleBinItem,
         onDone: () -> Unit = {},
-        onError: () -> Unit = {}
+        onError: () -> Unit = {},
+        onErrorMessage: ((String) -> Unit)? = null
     ) {
         viewModelScope.launch {
-            runCatching {
+            val lang = _uiState.value.lang
+            val isHi = lang == AppLang.HI
+            val res = runSuspendCatching {
                 val obj = org.json.JSONObject(item.payloadJson)
                 when (item.kind) {
                     "PAYMENT" -> {
-                        val workerId = if (obj.has("workerId")) obj.optLong("workerId") else null
-                        val receipt = obj.optString("receiptPhotoPath").takeIf { it.isNotBlank() }
-                        repo.savePayment(
+                        val siteId = obj.getLong("siteId")
+                        if (repo.db.siteDao().getById(siteId) == null) {
+                            throw IllegalStateException(
+                                if (isHi) "साइट डिलीट हो चुकी है — यह पेमेंट वापस नहीं लाया जा सकता।"
+                                else "Site was deleted — cannot restore this payment."
+                            )
+                        }
+                        val workerId = if (!obj.isNull("workerId")) obj.optLong("workerId").takeIf { it > 0L } else null
+                        if (workerId != null && repo.db.workerDao().getById(workerId) == null) {
+                            throw IllegalStateException(
+                                if (isHi) "वर्कर डिलीट हो चुका है — यह पेमेंट वापस नहीं लाया जा सकता।"
+                                else "Worker was deleted — cannot restore this payment."
+                            )
+                        }
+                        val rawReceipt = obj.optString("receiptPhotoPath").takeIf { it.isNotBlank() }
+                        val receipt = rawReceipt?.takeIf { PhotoStore.resolveFile(app, it) != null }
+                        val savedId = repo.savePayment(
                             PaymentEntity(
-                                siteId = obj.getLong("siteId"),
+                                siteId = siteId,
                                 workerId = workerId,
                                 direction = obj.optString("direction", PaymentDirection.OUT),
                                 category = obj.optString("category", PaymentCategory.FOOD_MISC),
@@ -797,28 +959,68 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
                                 date = obj.optString("date", DateUtil.todayIso())
                             )
                         )
+                        if (savedId <= 0L) {
+                            throw IllegalStateException(stringsFor(lang).actionFailed)
+                        }
                     }
                     "SITE_PHOTO" -> {
-                        repo.addSitePhoto(
-                            siteId = obj.getLong("siteId"),
-                            photoPath = obj.getString("photoPath"),
-                            caption = obj.optString("caption")
+                        val siteId = obj.getLong("siteId")
+                        if (repo.db.siteDao().getById(siteId) == null) {
+                            throw IllegalStateException(
+                                if (isHi) "साइट डिलीट हो चुकी है — यह फ़ोटो वापस नहीं लाई जा सकती।"
+                                else "Site was deleted — cannot restore this photo."
+                            )
+                        }
+                        val photoPath = obj.getString("photoPath")
+                        if (PhotoStore.resolveFile(app, photoPath) == null) {
+                            throw IllegalStateException(
+                                if (isHi) "फ़ोटो फ़ाइल फ़ोन से हट चुकी है — वापस नहीं लाई जा सकती।"
+                                else "Photo file is missing — cannot restore."
+                            )
+                        }
+                        val takenAt = obj.optLong("takenAt", System.currentTimeMillis()).takeIf { it > 0L }
+                            ?: System.currentTimeMillis()
+                        val insertedId = repo.db.sitePhotoDao().insert(
+                            SitePhotoEntity(
+                                siteId = siteId,
+                                photoPath = photoPath,
+                                caption = obj.optString("caption").trim(),
+                                takenAt = takenAt
+                            )
                         )
+                        if (insertedId <= 0L) {
+                            throw IllegalStateException(stringsFor(lang).actionFailed)
+                        }
+                    }
+                    else -> {
+                        throw IllegalStateException(stringsFor(lang).actionFailed)
                     }
                 }
                 synchronized(tagLock) {
                     val updated = prefs.removeRecycleBinItem(item.id)
                     _uiState.update { it.copy(recycleBinItems = updated) }
                 }
-            }.onSuccess { onDone() }
-                .onFailure { onError() }
+            }
+            res.onSuccess { onDone() }
+                .onFailure { err ->
+                    Log.w("KarkhanaViewModel", "Recycle bin restore failed", err)
+                    val msg = (err as? IllegalStateException)?.message?.takeIf { it.isNotBlank() }
+                    if (msg != null && onErrorMessage != null) onErrorMessage(msg) else onError()
+                }
         }
     }
 
     fun clearRecycleBin() {
-        synchronized(tagLock) {
+        val removed = synchronized(tagLock) {
+            val before = prefs.getRecycleBin()
             val updated = prefs.clearRecycleBin()
             _uiState.update { it.copy(recycleBinItems = updated) }
+            before
+        }
+        if (removed.isNotEmpty()) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                deleteUnreferencedBinPhotos(removed, emptyList())
+            }
         }
     }
 
@@ -831,13 +1033,14 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             }
             _uiState.update { it.copy(isExportingBackup = true) }
             try {
-                val res = runCatching { BackupManager.exportBackupZip(app, app.database) }
+                val res = runSuspendCatching { BackupManager.exportBackupZip(app, app.database) }
                 if (res.isSuccess) {
                     val now = System.currentTimeMillis()
                     prefs.setLastBackupMs(now)
                     _uiState.update { it.copy(lastBackupMs = now) }
                     onResult(true, res.getOrNull())
                 } else {
+                    Log.w("KarkhanaViewModel", "Backup export failed", res.exceptionOrNull())
                     onResult(false, null)
                 }
             } finally {
@@ -856,8 +1059,13 @@ class KarkhanaViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(isRestoringBackup = true) }
             var ok = false
             try {
-                ok = runCatching { BackupManager.restoreFromZipUri(app, uri) }.getOrDefault(false)
+                collectJob?.cancel()
+                collectJob = null
+                ok = runSuspendCatching { BackupManager.restoreFromZipUri(app, uri) }
+                    .onFailure { Log.w("KarkhanaViewModel", "Backup restore failed", it) }
+                    .getOrDefault(false)
             } finally {
+                refreshPrefsIntoState()
                 attachFlows()
                 _uiState.update { it.copy(isRestoringBackup = false) }
                 backupMutex.unlock()

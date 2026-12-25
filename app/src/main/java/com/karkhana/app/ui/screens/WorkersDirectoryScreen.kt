@@ -4,11 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,6 +35,12 @@ fun WorkersDirectoryScreen(
     val s = LocalStrings.current
     var query by rememberSaveable { mutableStateOf("") }
     var selectedRole by rememberSaveable { mutableStateOf("__ALL__") }
+    val listState = rememberLazyListState()
+    val fabExpanded by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80
+        }
+    }
 
     // Keep any role tags still used by existing workers filterable even if removed from Settings quick list
     val allRoleChoices = remember(state.roleTags, state.workers) {
@@ -61,11 +70,12 @@ fun WorkersDirectoryScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAddWorker,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                expanded = fabExpanded,
+                shape = RoundedCornerShape(999.dp),
                 containerColor = KarkhanaColors.Lime,
                 contentColor = KarkhanaColors.OnLime,
-                icon = { Icon(AppIcons.Add, null) },
-                text = { Text(s.addWorker, fontWeight = FontWeight.SemiBold) }
+                icon = { Icon(AppIcons.Add, s.addWorker) },
+                text = { Text(s.addWorker, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             )
         }
     ) { padding ->
@@ -77,17 +87,31 @@ fun WorkersDirectoryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(s.searchHint) },
-                leadingIcon = { Icon(AppIcons.Search, null) },
+                placeholder = {
+                    Text(
+                        s.searchHint,
+                        color = KarkhanaColors.Slate600,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = { Icon(AppIcons.Search, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(20.dp)) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Close, s.clearSearch)
+                            Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600)
                         }
                     }
                 } else null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = KarkhanaColors.CardWhite,
+                    unfocusedContainerColor = KarkhanaColors.CardWhite,
+                    focusedBorderColor = KarkhanaColors.Slate300,
+                    unfocusedBorderColor = KarkhanaColors.Slate200
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
             ChipSelectRow(
                 items = listOf("__ALL__") + allRoleChoices,
@@ -96,6 +120,7 @@ fun WorkersDirectoryScreen(
                 onSelect = { selectedRole = it }
             )
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 92.dp, top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -115,6 +140,8 @@ fun WorkersDirectoryScreen(
                     items(filtered, key = { it.id }) { worker ->
                         val ledger = ledgerByWorker[worker.id] ?: com.karkhana.app.data.repository.WorkerLedgerSummary()
                         val wage = state.latestWagePaise(worker.id)
+                        val wSiteId = worker.currentSiteId
+                        val clickableSite = wSiteId != null && onOpenSite != null
                         KarkhanaCard(onClick = { onOpenWorker(worker.id) }) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -135,25 +162,42 @@ fun WorkersDirectoryScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
-                                        val wSiteId = worker.currentSiteId
-                                        val clickableSite = wSiteId != null && onOpenSite != null
+                                        Text(
+                                            "${MoneyUtil.formatPaise(wage)}${s.perDay}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = KarkhanaColors.Slate600,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (clickableSite) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onOpenSite?.invoke(wSiteId!!) }
+                                                .padding(horizontal = 4.dp)
+                                        ) {
+                                            Icon(AppIcons.Site, null, tint = KarkhanaColors.Blue700, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                state.siteName(wSiteId, s),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = KarkhanaColors.Blue700,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
                                         Text(
                                             state.siteName(wSiteId, s),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                            color = if (clickableSite) KarkhanaColors.Blue700 else KarkhanaColors.Slate600,
-                                            fontWeight = if (clickableSite) FontWeight.Medium else FontWeight.Normal,
+                                            color = KarkhanaColors.Slate600,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .weight(1f, fill = false)
-                                                .let { if (clickableSite) it.clickable { onOpenSite?.invoke(wSiteId!!) } else it }
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        "${MoneyUtil.formatPaise(wage)}${s.perDay}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = KarkhanaColors.Slate600
-                                    )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(s.balanceDue, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)

@@ -57,12 +57,18 @@ class ReportExporterTest {
             )
         }
         val payments = (1..20).map { i ->
+            val cat = when (i % 4) {
+                0 -> PaymentCategory.WORKER_BONUS
+                1 -> PaymentCategory.WORKER_DEDUCTION
+                2 -> PaymentCategory.WORKER_ADVANCE
+                else -> PaymentCategory.WAGE_SETTLEMENT
+            }
             PaymentEntity(
                 id = i.toLong(),
                 siteId = 1L,
                 workerId = 1L,
-                direction = PaymentDirection.OUT,
-                category = if (i % 2 == 0) PaymentCategory.WORKER_ADVANCE else PaymentCategory.WAGE_SETTLEMENT,
+                direction = PaymentCategory.directionFor(cat),
+                category = cat,
                 amountPaise = 50_000L * i,
                 mode = PaymentMode.UPI,
                 partyNumber = "9876543210@okaxis_very_long_upi",
@@ -70,7 +76,11 @@ class ReportExporterTest {
                 date = "2026-12-%02d".format((i % 28) + 1)
             )
         }
-        val summary = WorkerLedgerSummary(presentDays = 11, halfDays = 5, absentDays = 4, earnedPaise = 1_080_000L, advancesPaise = 500_000L, settlementsPaise = 200_000L)
+        val summary = WorkerLedgerSummary(
+            presentDays = 11, halfDays = 5, absentDays = 4,
+            earnedPaise = 1_130_000L, advancesPaise = 500_000L, settlementsPaise = 200_000L,
+            bonusPaise = 100_000L, deductionPaise = 50_000L
+        )
 
         val png = ReportExporter.exportWorkerSlip(
             context, worker, "Very Long Site Name ".repeat(5), "2026-12", 80_000L,

@@ -5,16 +5,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,12 +39,49 @@ import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.ui.theme.holdRepeat
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
+import kotlinx.coroutines.delay
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+private val MAX_PAISE_BD = BigDecimal.valueOf(99_900_000_000L)
+
+private fun computeAutoCostPaise(defaultRatePaise: Long, qty: Double): Long? {
+    if (defaultRatePaise <= 0L || !qty.isFinite() || qty <= 0.0) return null
+    val totalBd = BigDecimal.valueOf(defaultRatePaise)
+        .multiply(BigDecimal.valueOf(qty))
+        .setScale(0, RoundingMode.HALF_UP)
+    val capped = if (totalBd > MAX_PAISE_BD) MAX_PAISE_BD else totalBd
+    return runCatching { capped.longValueExact() }.getOrNull()?.takeIf { it > 0L }
+}
+
+private fun stepQtyPreserveFraction(current: Double, delta: Double, minValue: Double = 0.0): Double {
+    val next = BigDecimal.valueOf(current)
+        .add(BigDecimal.valueOf(delta))
+        .setScale(3, RoundingMode.HALF_UP)
+    val floorBd = BigDecimal.valueOf(minValue)
+    val clamped = if (next < floorBd) floorBd else next
+    return clamped.toDouble()
+}
+
+@Composable
+private fun rememberResettingSaveGuard(): MutableState<Boolean> {
+    val saving = remember { mutableStateOf(false) }
+    // Safety valve: if an async onError keeps the sheet open without dismissing, never deadlock the user.
+    LaunchedEffect(saving.value) {
+        if (saving.value) {
+            delay(1500L)
+            saving.value = false
+        }
+    }
+    return saving
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KarkhanaSheet(
     title: String,
     onDismiss: () -> Unit,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val s = LocalStrings.current
@@ -48,13 +95,12 @@ fun KarkhanaSheet(
                 .fillMaxWidth()
                 .imePadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -63,14 +109,36 @@ fun KarkhanaSheet(
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() }
                 )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                     Icon(AppIcons.Close, s.close)
                 }
             }
             HorizontalDivider(color = KarkhanaColors.Slate200)
-            content()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+            if (footer != null) {
+                HorizontalDivider(color = KarkhanaColors.Slate200)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = footer
+                )
+            } else {
+                Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -84,7 +152,7 @@ private fun DateFieldWithPicker(
     warnFuture: Boolean = false
 ) {
     val s = LocalStrings.current
-    var showPicker by remember { mutableStateOf(false) }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
     val isValid = value.isBlank() || UiValidators.isValidIsoDate(value)
     val isFuture = warnFuture && UiValidators.isFutureIsoDate(value)
 
@@ -115,9 +183,19 @@ private fun DateFieldWithPicker(
             }
         }
         if (!isValid) {
-            Text(s.invalidDate, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Red700)
+            Text(
+                s.invalidDate,
+                style = MaterialTheme.typography.labelSmall,
+                color = KarkhanaColors.Red700,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         } else if (isFuture) {
-            Text(s.futureDateWarn, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Amber700)
+            Text(
+                s.futureDateWarn,
+                style = MaterialTheme.typography.labelSmall,
+                color = KarkhanaColors.Amber700,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
         }
     }
 
@@ -143,7 +221,7 @@ fun QuickActionSheet(
 ) {
     val s = LocalStrings.current
     KarkhanaSheet(title = s.quickAction, onDismiss = onDismiss) {
-        QuickActionRow(AppIcons.Site, s.addSite, KarkhanaColors.Amber100, KarkhanaColors.Amber700) {
+        QuickActionRow(AppIcons.Site, s.addSite, KarkhanaColors.LimeSoft, KarkhanaColors.LimeText) {
             onDismiss(); onAddSite()
         }
         if (hasSites) {
@@ -158,7 +236,7 @@ fun QuickActionSheet(
             onDismiss(); onAddMachine()
         }
         if (hasMachines) {
-            QuickActionRow(AppIcons.Swap, s.moveMachine, KarkhanaColors.Amber100, KarkhanaColors.Amber700) {
+            QuickActionRow(AppIcons.Swap, s.moveMachine, KarkhanaColors.Blue100, KarkhanaColors.Blue700) {
                 onDismiss(); onMoveMachine()
             }
         }
@@ -211,19 +289,46 @@ fun SiteFormSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var location by remember { mutableStateOf(existing?.location ?: "") }
-    var clientName by remember { mutableStateOf(existing?.clientName ?: "") }
-    var clientPhone by remember { mutableStateOf(existing?.clientPhone ?: "") }
-    var workType by remember { mutableStateOf(existing?.workType ?: "") }
-    var status by remember { mutableStateOf(existing?.status ?: SiteStatus.ACTIVE) }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var photoPath by remember { mutableStateOf(existing?.photoPath) }
-    var saving by remember { mutableStateOf(false) }
+    val key = existing?.id ?: -1L
+    var name by rememberSaveable(key) { mutableStateOf(existing?.name ?: "") }
+    var location by rememberSaveable(key) { mutableStateOf(existing?.location ?: "") }
+    var clientName by rememberSaveable(key) { mutableStateOf(existing?.clientName ?: "") }
+    var clientPhone by rememberSaveable(key) { mutableStateOf(existing?.clientPhone ?: "") }
+    var workType by rememberSaveable(key) { mutableStateOf(existing?.workType ?: "") }
+    var status by rememberSaveable(key) { mutableStateOf(existing?.status ?: SiteStatus.ACTIVE) }
+    var notes by rememberSaveable(key) { mutableStateOf(existing?.notes ?: "") }
+    var photoPath by rememberSaveable(key) { mutableStateOf(existing?.photoPath) }
+    var saving by rememberResettingSaveGuard()
+    val keyboard = LocalSoftwareKeyboardController.current
 
     KarkhanaSheet(
         title = if (existing == null) s.addSite else s.editSite,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    onSave(
+                        (existing ?: SiteEntity(name = name.trim())).copy(
+                            name = name.trim(),
+                            location = location.trim(),
+                            clientName = clientName.trim(),
+                            clientPhone = clientPhone.trim(),
+                            workType = workType.trim(),
+                            status = status,
+                            notes = notes.trim(),
+                            photoPath = photoPath
+                        )
+                    )
+                },
+                enabled = name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         PhotoPickerRow(photoPath, "site", AppIcons.Site) { photoPath = it }
         OutlinedTextField(
@@ -268,28 +373,6 @@ fun SiteFormSheet(
             label = { Text(s.notes) },
             maxLines = 3, modifier = Modifier.fillMaxWidth()
         )
-        Button(
-            onClick = {
-                if (saving) return@Button
-                saving = true
-                onSave(
-                    (existing ?: SiteEntity(name = name.trim())).copy(
-                        name = name.trim(),
-                        location = location.trim(),
-                        clientName = clientName.trim(),
-                        clientPhone = clientPhone.trim(),
-                        workType = workType.trim(),
-                        status = status,
-                        notes = notes.trim(),
-                        photoPath = photoPath
-                    )
-                )
-            },
-            enabled = name.isNotBlank() && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
@@ -302,34 +385,57 @@ fun WorkerFormSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var phone by remember { mutableStateOf(existing?.phone ?: "") }
-    var roleTag by remember { mutableStateOf(existing?.roleTag ?: state.roleTags.firstOrNull() ?: "Helper") }
-    var customRole by remember { mutableStateOf("") }
-    var photoPath by remember { mutableStateOf(existing?.photoPath) }
-    var siteId by remember {
+    val key = existing?.id ?: -1L
+    var name by rememberSaveable(key) { mutableStateOf(existing?.name ?: "") }
+    var phone by rememberSaveable(key) { mutableStateOf(existing?.phone ?: "") }
+    var roleTag by rememberSaveable(key) { mutableStateOf(existing?.roleTag ?: state.roleTags.firstOrNull() ?: "Helper") }
+    var customRole by rememberSaveable(key) { mutableStateOf("") }
+    var photoPath by rememberSaveable(key) { mutableStateOf(existing?.photoPath) }
+    var siteId by rememberSaveable(key) {
         mutableStateOf<Long?>(
             if (existing != null) existing.currentSiteId
             else (defaultSiteId ?: state.activeRealSites.firstOrNull()?.id)
         )
     }
     val existingWage = existing?.let { state.latestWagePaise(it.id) } ?: 0L
-    var wageText by remember { mutableStateOf(if (existing == null) "" else MoneyUtil.paiseToInput(existingWage)) }
-    // Default to latest rate's effectiveFrom when editing so phone/name edits don't create duplicate wage rows
-    var effectiveDate by remember {
-        mutableStateOf(
-            existing?.let { state.latestWageEffectiveDate(it.id) } ?: DateUtil.todayIso()
-        )
-    }
-    var saving by remember { mutableStateOf(false) }
+    var wageText by rememberSaveable(key) { mutableStateOf(if (existing == null) "" else MoneyUtil.paiseToInput(existingWage)) }
+    // Default to today so a wage change entered while editing takes effect from today rather than overwriting an older date.
+    var effectiveDate by rememberSaveable(key) { mutableStateOf(DateUtil.todayIso()) }
+    var saving by rememberResettingSaveGuard()
+    val keyboard = LocalSoftwareKeyboardController.current
 
     val selectableSites = state.realSites
     val wageInvalid = wageText.isNotBlank() && UiValidators.parsePositivePaiseStrict(wageText) == null
     val dateValid = UiValidators.isValidIsoDate(effectiveDate)
+    val canSave = name.isNotBlank() && !wageInvalid && dateValid && !saving
 
     KarkhanaSheet(
         title = if (existing == null) s.addWorker else s.editWorker,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    val finalRole = customRole.trim().ifEmpty { roleTag }
+                    val parsedWage = if (wageText.isBlank()) null else UiValidators.parsePositivePaiseStrict(wageText)
+                    onSave(
+                        name.trim(),
+                        phone.trim(),
+                        finalRole,
+                        photoPath,
+                        siteId,
+                        parsedWage,
+                        effectiveDate.trim()
+                    )
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         PhotoPickerRow(photoPath, "worker", AppIcons.Person) { photoPath = it }
         OutlinedTextField(
@@ -360,7 +466,13 @@ fun WorkerFormSheet(
             value = wageText, onValueChange = { wageText = it },
             label = { Text(s.dailyWage) },
             isError = wageInvalid,
-            supportingText = if (wageInvalid) ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) }) else null,
+            supportingText = if (wageInvalid) ({
+                Text(
+                    s.invalidAmount,
+                    color = KarkhanaColors.Red700,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
@@ -374,30 +486,9 @@ fun WorkerFormSheet(
         ChipSelectRow(
             items = siteIds.map { it?.toString() ?: "none" },
             selected = siteId?.toString() ?: "none",
-            labelMapper = { key -> if (key == "none") s.unassigned else state.siteName(key.toLongOrNull(), s) },
-            onSelect = { key -> siteId = if (key == "none") null else key.toLongOrNull() }
+            labelMapper = { idKey -> if (idKey == "none") s.unassigned else state.siteName(idKey.toLongOrNull(), s) },
+            onSelect = { idKey -> siteId = if (idKey == "none") null else idKey.toLongOrNull() }
         )
-        Button(
-            onClick = {
-                if (saving) return@Button
-                saving = true
-                val finalRole = customRole.trim().ifEmpty { roleTag }
-                val parsedWage = if (wageText.isBlank()) null else UiValidators.parsePositivePaiseStrict(wageText)
-                onSave(
-                    name.trim(),
-                    phone.trim(),
-                    finalRole,
-                    photoPath,
-                    siteId,
-                    parsedWage,
-                    effectiveDate.trim()
-                )
-            },
-            enabled = name.isNotBlank() && !wageInvalid && dateValid && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
@@ -410,11 +501,12 @@ fun MachineFormSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var typeTag by remember { mutableStateOf(existing?.typeTag ?: AppPrefs.DEFAULT_MACHINE_TYPES.first()) }
-    var serialNo by remember { mutableStateOf(existing?.serialNo ?: "") }
-    var machineState by remember { mutableStateOf(existing?.state ?: MachineState.WORKING) }
-    var locationSiteId by remember {
+    val key = existing?.id ?: -1L
+    var name by rememberSaveable(key) { mutableStateOf(existing?.name ?: "") }
+    var typeTag by rememberSaveable(key) { mutableStateOf(existing?.typeTag ?: AppPrefs.DEFAULT_MACHINE_TYPES.first()) }
+    var serialNo by rememberSaveable(key) { mutableStateOf(existing?.serialNo ?: "") }
+    var machineState by rememberSaveable(key) { mutableStateOf(existing?.state ?: MachineState.WORKING) }
+    var locationSiteId by rememberSaveable(key) {
         mutableLongStateOf(
             existing?.currentSiteId
                 ?: defaultSiteId
@@ -423,13 +515,28 @@ fun MachineFormSheet(
                 ?: 0L
         )
     }
-    var photoPath by remember { mutableStateOf(existing?.photoPath) }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
-    var saving by remember { mutableStateOf(false) }
+    var photoPath by rememberSaveable(key) { mutableStateOf(existing?.photoPath) }
+    var notes by rememberSaveable(key) { mutableStateOf(existing?.notes ?: "") }
+    var saving by rememberResettingSaveGuard()
+    val keyboard = LocalSoftwareKeyboardController.current
 
     KarkhanaSheet(
         title = if (existing == null) s.addMachine else s.editMachine,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    onSave(name.trim(), typeTag.trim(), serialNo.trim(), machineState, locationSiteId, photoPath, notes.trim())
+                },
+                enabled = name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         PhotoPickerRow(photoPath, "machine", AppIcons.Wrench) { photoPath = it }
         OutlinedTextField(
@@ -477,17 +584,6 @@ fun MachineFormSheet(
             label = { Text(s.notes) },
             maxLines = 2, modifier = Modifier.fillMaxWidth()
         )
-        Button(
-            onClick = {
-                if (saving) return@Button
-                saving = true
-                onSave(name.trim(), typeTag.trim(), serialNo.trim(), machineState, locationSiteId, photoPath, notes.trim())
-            },
-            enabled = name.isNotBlank() && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
@@ -502,15 +598,34 @@ fun MoveMachineSheet(
     val destinations = remember(state.sites, machine.currentSiteId) {
         state.sites.filter { it.id != machine.currentSiteId }
     }
-    var toSiteId by remember { mutableLongStateOf(destinations.firstOrNull()?.id ?: 0L) }
-    var newState by remember { mutableStateOf(machine.state) }
-    var note by remember { mutableStateOf("") }
-    var photoPath by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    var toSiteId by rememberSaveable(machine.id) { mutableLongStateOf(destinations.firstOrNull()?.id ?: 0L) }
+    var newState by rememberSaveable(machine.id) { mutableStateOf(machine.state) }
+    var note by rememberSaveable(machine.id) { mutableStateOf("") }
+    var photoPath by rememberSaveable(machine.id) { mutableStateOf<String?>(null) }
+    var saving by rememberResettingSaveGuard()
+    val keyboard = LocalSoftwareKeyboardController.current
 
     KarkhanaSheet(
         title = "${s.moveMachine}: ${machine.name}",
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = if (destinations.isNotEmpty()) {
+            {
+                Button(
+                    onClick = {
+                        if (saving) return@Button
+                        keyboard?.hide()
+                        saving = true
+                        onMove(toSiteId, newState, note.trim(), photoPath)
+                    },
+                    enabled = toSiteId > 0L && toSiteId != machine.currentSiteId && !saving,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                ) {
+                    Icon(AppIcons.Swap, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (saving) s.saving else s.moveMachine, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else null
     ) {
         Text(
             "${s.fromLocation}: ${state.siteName(machine.currentSiteId, s)}",
@@ -540,19 +655,6 @@ fun MoveMachineSheet(
                 label = { Text(s.notes) },
                 maxLines = 2, modifier = Modifier.fillMaxWidth()
             )
-            Button(
-                onClick = {
-                    if (saving) return@Button
-                    saving = true
-                    onMove(toSiteId, newState, note.trim(), photoPath)
-                },
-                enabled = toSiteId > 0L && toSiteId != machine.currentSiteId && !saving,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-            ) {
-                Icon(AppIcons.Swap, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (saving) s.saving else s.moveMachine, fontWeight = FontWeight.Bold)
-            }
         }
     }
 }
@@ -564,25 +666,31 @@ fun AddConsumableSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var name by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("pkt") }
-    var qtyText by remember { mutableStateOf("1") }
-    var costText by remember { mutableStateOf("") }
-    var manualCost by remember { mutableStateOf(false) }
-    var logExpense by remember { mutableStateOf(true) }
-    var mode by remember { mutableStateOf(PaymentMode.CASH) }
-    var partyName by remember { mutableStateOf("") }
-    var partyNumber by remember { mutableStateOf("") }
-    var paidBy by remember { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
-    var saving by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var unit by rememberSaveable { mutableStateOf("pkt") }
+    var qtyText by rememberSaveable { mutableStateOf("1") }
+    var costText by rememberSaveable { mutableStateOf("") }
+    var manualCost by rememberSaveable { mutableStateOf(false) }
+    var logExpense by rememberSaveable { mutableStateOf(true) }
+    var mode by rememberSaveable { mutableStateOf(PaymentMode.CASH) }
+    var partyName by rememberSaveable { mutableStateOf("") }
+    var partyNumber by rememberSaveable { mutableStateOf("") }
+    var paidBy by rememberSaveable { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
+    var saving by rememberResettingSaveGuard()
 
     val matchedRate = state.consumableRateFor(name)
     val parsedQty = UiValidators.parsePositiveQtyStrict(qtyText)
     val qtyInvalid = qtyText.isNotBlank() && parsedQty == null
     LaunchedEffect(matchedRate, parsedQty, manualCost) {
-        if (!manualCost && matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
-            val totalPaise = kotlin.math.round(matchedRate.defaultRatePaise * parsedQty).toLong()
-            costText = MoneyUtil.paiseToInput(totalPaise)
+        if (!manualCost) {
+            if (matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
+                val autoPaise = computeAutoCostPaise(matchedRate.defaultRatePaise, parsedQty)
+                costText = autoPaise?.let { MoneyUtil.paiseToInput(it) } ?: ""
+            } else {
+                costText = ""
+            }
         }
     }
     val parsedCost = UiValidators.parsePositivePaiseStrict(costText)
@@ -591,10 +699,34 @@ fun AddConsumableSheet(
     val presetNames = remember(state.consumableRates) {
         state.consumableRates.map { it.name }.ifEmpty { AppPrefs.DEFAULT_CONSUMABLE_PRESETS.map { it.first } }
     }
+    val canSave = name.isNotBlank() && !qtyInvalid && !costInvalid && !costNeedsQty && !saving
 
     KarkhanaSheet(
         title = s.addConsumable,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    onSave(
+                        name.trim(),
+                        unit.trim().ifEmpty { "pcs" },
+                        parsedQty ?: 0.0,
+                        if (logExpense && (parsedQty ?: 0.0) > 0.0) parsedCost else null,
+                        mode,
+                        partyName.trim(),
+                        partyNumber.trim(),
+                        paidBy
+                    )
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         ChipSelectRow(
             items = presetNames,
@@ -607,7 +739,13 @@ fun AddConsumableSheet(
             }
         )
         OutlinedTextField(
-            value = name, onValueChange = { name = it },
+            value = name,
+            onValueChange = { next ->
+                name = next
+                if (!manualCost && state.consumableRateFor(next) == null) {
+                    costText = ""
+                }
+            },
             label = { Text(s.itemName + " *") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -623,8 +761,20 @@ fun AddConsumableSheet(
             label = { Text(s.quantity) },
             isError = qtyInvalid || costNeedsQty,
             supportingText = when {
-                qtyInvalid -> ({ Text(s.invalidQty, color = KarkhanaColors.Red700) })
-                costNeedsQty -> ({ Text(s.costNeedsQty, color = KarkhanaColors.Red700) })
+                qtyInvalid -> ({
+                    Text(
+                        s.invalidQty,
+                        color = KarkhanaColors.Red700,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                })
+                costNeedsQty -> ({
+                    Text(
+                        s.costNeedsQty,
+                        color = KarkhanaColors.Red700,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                })
                 else -> null
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -639,7 +789,13 @@ fun AddConsumableSheet(
             label = { Text(s.optionalCost) },
             isError = costInvalid,
             supportingText = when {
-                costInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                costInvalid -> ({
+                    Text(
+                        s.invalidAmount,
+                        color = KarkhanaColors.Red700,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                })
                 !manualCost && matchedRate != null && matchedRate.defaultRatePaise > 0L -> ({
                     Text("${s.autoRateApplied} (${MoneyUtil.formatPaise(matchedRate.defaultRatePaise)}/${matchedRate.unit})", color = KarkhanaColors.Green700)
                 })
@@ -649,11 +805,25 @@ fun AddConsumableSheet(
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         if (parsedCost != null && parsedCost > 0L) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = logExpense, onCheckedChange = { logExpense = it })
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .toggleable(
+                        value = logExpense,
+                        role = Role.Checkbox,
+                        onValueChange = { logExpense = it }
+                    )
+                    .padding(horizontal = 4.dp)
+            ) {
+                Checkbox(checked = logExpense, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
                 Text(s.logPurchaseExpense, style = MaterialTheme.typography.bodyMedium)
             }
             if (logExpense) {
+                Text(s.paymentMode, style = MaterialTheme.typography.titleSmall)
                 ChipSelectRow(PaymentMode.ALL, mode, { paymentModeLabel(it, s) }) { mode = it }
                 OutlinedTextField(
                     value = partyName, onValueChange = { partyName = it },
@@ -664,31 +834,13 @@ fun AddConsumableSheet(
                 OutlinedTextField(
                     value = partyNumber, onValueChange = { partyNumber = it },
                     label = { Text(s.phoneUpiNumber) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboard?.hide() }),
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
+                Text(s.paidByTag, style = MaterialTheme.typography.titleSmall)
                 ChipSelectRow(state.paidByTags, paidBy) { paidBy = it }
             }
-        }
-        Button(
-            onClick = {
-                if (saving) return@Button
-                saving = true
-                onSave(
-                    name.trim(),
-                    unit.trim().ifEmpty { "pcs" },
-                    parsedQty ?: 0.0,
-                    if (logExpense && (parsedQty ?: 0.0) > 0.0) parsedCost else null,
-                    mode,
-                    partyName.trim(),
-                    partyNumber.trim(),
-                    paidBy
-                )
-            },
-            enabled = name.isNotBlank() && !qtyInvalid && !costInvalid && !costNeedsQty && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -703,27 +855,34 @@ fun ConsumableLogSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val isAdd = direction == ConsumableDirection.ADDED
     val hasFiniteStock = currentStockLeft < Double.MAX_VALUE / 2
     val defaultQty = if (!isAdd && hasFiniteStock && currentStockLeft > 0.0 && currentStockLeft < 1.0) currentStockLeft else 1.0
-    var qtyText by remember(consumable.id, direction) { mutableStateOf(MoneyUtil.formatQty(defaultQty)) }
-    var note by remember { mutableStateOf("") }
-    var costText by remember { mutableStateOf("") }
-    var manualCost by remember(consumable.id, direction) { mutableStateOf(false) }
-    var logExpense by remember { mutableStateOf(true) }
-    var mode by remember { mutableStateOf(PaymentMode.CASH) }
-    var partyName by remember { mutableStateOf("") }
-    var partyNumber by remember { mutableStateOf("") }
-    var paidBy by remember { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
-    var saving by remember { mutableStateOf(false) }
+    val key = "${consumable.id}_$direction"
+    var qtyText by rememberSaveable(key) { mutableStateOf(MoneyUtil.formatQty(defaultQty)) }
+    var note by rememberSaveable(key) { mutableStateOf("") }
+    var costText by rememberSaveable(key) { mutableStateOf("") }
+    var manualCost by rememberSaveable(key) { mutableStateOf(false) }
+    var logExpense by rememberSaveable(key) { mutableStateOf(true) }
+    var mode by rememberSaveable(key) { mutableStateOf(PaymentMode.CASH) }
+    var partyName by rememberSaveable(key) { mutableStateOf("") }
+    var partyNumber by rememberSaveable(key) { mutableStateOf("") }
+    var paidBy by rememberSaveable(key) { mutableStateOf(state.paidByTags.firstOrNull() ?: "Self") }
+    var saving by rememberResettingSaveGuard()
 
     val matchedRate = remember(state.consumableRates, consumable.name) { state.consumableRateFor(consumable.name) }
     val parsedQty = UiValidators.parsePositiveQtyStrict(qtyText)
     val qtyInvalid = qtyText.isNotBlank() && parsedQty == null
     LaunchedEffect(isAdd, matchedRate, parsedQty, manualCost) {
-        if (isAdd && !manualCost && matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
-            val totalPaise = kotlin.math.round(matchedRate.defaultRatePaise * parsedQty).toLong()
-            costText = MoneyUtil.paiseToInput(totalPaise)
+        if (isAdd && !manualCost) {
+            if (matchedRate != null && parsedQty != null && parsedQty > 0.0 && matchedRate.defaultRatePaise > 0L) {
+                val autoPaise = computeAutoCostPaise(matchedRate.defaultRatePaise, parsedQty)
+                costText = autoPaise?.let { MoneyUtil.paiseToInput(it) } ?: ""
+            } else {
+                costText = ""
+            }
         }
     }
     val parsedCost = UiValidators.parsePositivePaiseStrict(costText)
@@ -734,10 +893,27 @@ fun ConsumableLogSheet(
     val afterLeft = if (hasFiniteStock) {
         if (isAdd) currentStockLeft + (parsedQty ?: 0.0) else (currentStockLeft - (parsedQty ?: 0.0))
     } else null
+    val canSave = parsedQty != null && (!isAdd || !costInvalid) && !saving
 
     KarkhanaSheet(
         title = "${if (isAdd) "+ ${s.added}" else "− ${s.used}"}: ${consumable.name}",
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    val qty = parsedQty ?: return@Button
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    val costPaise = if (isAdd && logExpense) parsedCost else null
+                    onSave(qty, note.trim(), costPaise, mode, partyName.trim(), partyNumber.trim(), paidBy)
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -752,9 +928,13 @@ fun ConsumableLogSheet(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .holdRepeat(enabled = canDec) {
+                    .holdRepeat(
+                        enabled = canDec,
+                        contentDescription = "${s.quantity} − 1"
+                    ) {
                         val cur = UiValidators.parsePositiveQtyStrict(qtyText) ?: 1.0
-                        val next = (cur - 1.0).coerceAtLeast(1.0)
+                        val minAfter = if (cur > 1.0 && cur < 2.0) 0.001 else 1.0
+                        val next = stepQtyPreserveFraction(cur, -1.0, minValue = minAfter)
                         qtyText = MoneyUtil.formatQty(next)
                     }
             ) {
@@ -772,8 +952,20 @@ fun ConsumableLogSheet(
                 label = { Text("${s.quantity} (${consumable.unit}) *") },
                 isError = qtyInvalid,
                 supportingText = when {
-                    qtyInvalid -> ({ Text(s.invalidQty, color = KarkhanaColors.Red700) })
-                    exceedsStock -> ({ Text("${s.insufficientStock} (${MoneyUtil.formatQty(currentStockLeft)} ${consumable.unit})", color = KarkhanaColors.Amber700) })
+                    qtyInvalid -> ({
+                        Text(
+                            s.invalidQty,
+                            color = KarkhanaColors.Red700,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    })
+                    exceedsStock -> ({
+                        Text(
+                            "${s.insufficientStock} (${MoneyUtil.formatQty(currentStockLeft)} ${consumable.unit})",
+                            color = KarkhanaColors.Amber700,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    })
                     else -> ({ Text(s.holdToRepeatHint, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600) })
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -786,9 +978,12 @@ fun ConsumableLogSheet(
                 modifier = Modifier
                     .size(52.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .holdRepeat(enabled = !saving) {
+                    .holdRepeat(
+                        enabled = !saving,
+                        contentDescription = "${s.quantity} + 1"
+                    ) {
                         val cur = UiValidators.parsePositiveQtyStrict(qtyText) ?: 0.0
-                        val next = kotlin.math.floor(cur) + 1.0
+                        val next = stepQtyPreserveFraction(cur, 1.0, minValue = 1.0).coerceAtMost(1_000_000.0)
                         qtyText = MoneyUtil.formatQty(next)
                     }
             ) {
@@ -857,7 +1052,13 @@ fun ConsumableLogSheet(
                 label = { Text(s.optionalCost) },
                 isError = costInvalid,
                 supportingText = when {
-                    costInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                    costInvalid -> ({
+                        Text(
+                            s.invalidAmount,
+                            color = KarkhanaColors.Red700,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
+                    })
                     !manualCost && matchedRate != null && matchedRate.defaultRatePaise > 0L -> ({
                         Text("${s.autoRateApplied} (${MoneyUtil.formatPaise(matchedRate.defaultRatePaise)}/${matchedRate.unit})", color = KarkhanaColors.Green700)
                     })
@@ -867,11 +1068,25 @@ fun ConsumableLogSheet(
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             if (parsedCost != null && parsedCost > 0L) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = logExpense, onCheckedChange = { logExpense = it })
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .toggleable(
+                            value = logExpense,
+                            role = Role.Checkbox,
+                            onValueChange = { logExpense = it }
+                        )
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Checkbox(checked = logExpense, onCheckedChange = null)
+                    Spacer(Modifier.width(8.dp))
                     Text(s.logPurchaseExpense, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (logExpense) {
+                    Text(s.paymentMode, style = MaterialTheme.typography.titleSmall)
                     ChipSelectRow(PaymentMode.ALL, mode, { paymentModeLabel(it, s) }) { mode = it }
                     OutlinedTextField(
                         value = partyName, onValueChange = { partyName = it },
@@ -882,9 +1097,10 @@ fun ConsumableLogSheet(
                     OutlinedTextField(
                         value = partyNumber, onValueChange = { partyNumber = it },
                         label = { Text(s.phoneUpiNumber) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
+                    Text(s.paidByTag, style = MaterialTheme.typography.titleSmall)
                     ChipSelectRow(state.paidByTags, paidBy) { paidBy = it }
                 }
             }
@@ -893,21 +1109,9 @@ fun ConsumableLogSheet(
             value = note, onValueChange = { note = it },
             label = { Text(s.notes) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboard?.hide() }),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
-        Button(
-            onClick = {
-                val qty = parsedQty ?: return@Button
-                if (saving) return@Button
-                saving = true
-                val costPaise = if (isAdd && logExpense) parsedCost else null
-                onSave(qty, note.trim(), costPaise, mode, partyName.trim(), partyNumber.trim(), paidBy)
-            },
-            enabled = parsedQty != null && (!isAdd || !costInvalid) && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
@@ -923,29 +1127,32 @@ fun PaymentFormSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val src = existing ?: duplicateFrom
+    val key = "e${existing?.id ?: -1}_d${duplicateFrom?.id ?: -1}_w${defaultWorkerId ?: -1}_s${defaultSiteId ?: -1}"
     val realSites = state.realSites.ifEmpty { state.sites }
-    var siteId by remember {
+    var siteId by rememberSaveable(key) {
         mutableLongStateOf(src?.siteId ?: defaultSiteId ?: realSites.firstOrNull()?.id ?: 0L)
     }
-    var category by remember {
+    var category by rememberSaveable(key) {
         mutableStateOf(
             src?.category
                 ?: defaultCategory
                 ?: if (defaultWorkerId != null) PaymentCategory.WORKER_ADVANCE else PaymentCategory.CLIENT_RETURN
         )
     }
-    var workerId by remember { mutableStateOf<Long?>(src?.workerId ?: defaultWorkerId) }
-    var amountText by remember { mutableStateOf(src?.let { MoneyUtil.paiseToInput(it.amountPaise) } ?: "") }
-    var date by remember { mutableStateOf(existing?.date ?: DateUtil.todayIso()) }
-    var mode by remember { mutableStateOf(src?.mode ?: PaymentMode.CASH) }
+    var workerId by rememberSaveable(key) { mutableStateOf<Long?>(src?.workerId ?: defaultWorkerId) }
+    var amountText by rememberSaveable(key) { mutableStateOf(src?.let { MoneyUtil.paiseToInput(it.amountPaise) } ?: "") }
+    var date by rememberSaveable(key) { mutableStateOf(existing?.date ?: DateUtil.todayIso()) }
+    var mode by rememberSaveable(key) { mutableStateOf(src?.mode ?: PaymentMode.CASH) }
     val prefillWorker = state.workers.firstOrNull { it.id == (src?.workerId ?: defaultWorkerId) }
-    var partyName by remember { mutableStateOf(src?.partyName ?: prefillWorker?.name ?: "") }
-    var partyNumber by remember { mutableStateOf(src?.partyNumber ?: prefillWorker?.phone ?: "") }
-    var paidByTag by remember { mutableStateOf(src?.paidByTag ?: state.paidByTags.firstOrNull() ?: "Self") }
-    var refNote by remember { mutableStateOf(src?.refNote ?: "") }
-    var receiptPhoto by remember { mutableStateOf(existing?.receiptPhotoPath) }
-    var saving by remember { mutableStateOf(false) }
+    var partyName by rememberSaveable(key) { mutableStateOf(src?.partyName ?: prefillWorker?.name ?: "") }
+    var partyNumber by rememberSaveable(key) { mutableStateOf(src?.partyNumber ?: prefillWorker?.phone ?: "") }
+    var paidByTag by rememberSaveable(key) { mutableStateOf(src?.paidByTag ?: state.paidByTags.firstOrNull() ?: "Self") }
+    var refNote by rememberSaveable(key) { mutableStateOf(src?.refNote ?: "") }
+    var receiptPhoto by rememberSaveable(key) { mutableStateOf(existing?.receiptPhotoPath) }
+    var saving by rememberResettingSaveGuard()
 
     val needsWorker = PaymentCategory.isWorkerPayment(category)
     val amtPaise = UiValidators.parsePositivePaiseStrict(amountText)
@@ -1019,10 +1226,47 @@ fun PaymentFormSheet(
         prefillWorker != null && defaultWorkerId != null -> "${s.addPayment}: ${prefillWorker.name}"
         else -> s.addPayment
     }
+    val canSave = amtPaise != null && amtPaise > 0L && siteId > 0L && dateValid && (!needsWorker || workerId != null) && !saving
 
     KarkhanaSheet(
         title = sheetTitle,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    val safeAmt = amtPaise ?: return@Button
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    onSave(
+                        (existing ?: PaymentEntity(
+                            siteId = siteId,
+                            direction = PaymentCategory.directionFor(category),
+                            category = category,
+                            amountPaise = safeAmt,
+                            date = date.trim()
+                        )).copy(
+                            siteId = siteId,
+                            workerId = if (needsWorker) workerId else null,
+                            direction = PaymentCategory.directionFor(category),
+                            category = category,
+                            amountPaise = safeAmt,
+                            mode = mode,
+                            partyName = partyName.trim(),
+                            partyNumber = partyNumber.trim(),
+                            paidByTag = paidByTag.trim().ifEmpty { "Self" },
+                            refNote = refNote.trim(),
+                            receiptPhotoPath = receiptPhoto,
+                            date = date.trim()
+                        )
+                    )
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         Text(s.paymentType, style = MaterialTheme.typography.titleSmall)
         ChipSelectRow(
@@ -1055,6 +1299,8 @@ fun PaymentFormSheet(
                             if (defaultWorkerId == null) {
                                 val currentWorker = state.workers.firstOrNull { it.id == workerId }
                                 if (currentWorker != null && currentWorker.currentSiteId != nextSite) {
+                                    if (partyName == currentWorker.name) partyName = ""
+                                    if (partyNumber == currentWorker.phone) partyNumber = ""
                                     workerId = null
                                 }
                             }
@@ -1084,7 +1330,12 @@ fun PaymentFormSheet(
                     }
                 )
                 if (workerId == null) {
-                    Text(s.pickWorkerHint, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Amber700)
+                    Text(
+                        s.pickWorkerHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = KarkhanaColors.Amber700,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
                 }
             }
         }
@@ -1094,12 +1345,19 @@ fun PaymentFormSheet(
             label = { Text(s.amount + " *") },
             isError = amtInvalid,
             supportingText = when {
-                amtInvalid -> ({ Text(s.invalidAmount, color = KarkhanaColors.Red700) })
+                amtInvalid -> ({
+                    Text(
+                        s.invalidAmount,
+                        color = KarkhanaColors.Red700,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                })
                 overAdvancePaise != null -> ({
                     Text(
-                        "⚠ ${s.overAdvanceWarn} ${MoneyUtil.formatPaise(overAdvancePaise)}",
+                        "${s.overAdvanceWarn} ${MoneyUtil.formatPaise(overAdvancePaise)}",
                         color = KarkhanaColors.Amber700,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                     )
                 })
                 else -> null
@@ -1143,7 +1401,7 @@ fun PaymentFormSheet(
         OutlinedTextField(
             value = partyNumber, onValueChange = { partyNumber = it },
             label = { Text(s.phoneUpiNumber) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
@@ -1158,46 +1416,12 @@ fun PaymentFormSheet(
             value = refNote, onValueChange = { refNote = it },
             label = { Text(s.refOrNote) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboard?.hide() }),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
 
         Text(s.receiptPhoto, style = MaterialTheme.typography.titleSmall)
         PhotoPickerRow(receiptPhoto, "receipt", AppIcons.Rupee) { receiptPhoto = it }
-
-        val canSave = amtPaise != null && amtPaise > 0L && siteId > 0L && dateValid && (!needsWorker || workerId != null) && !saving
-        Button(
-            onClick = {
-                val safeAmt = amtPaise ?: return@Button
-                if (saving) return@Button
-                saving = true
-                onSave(
-                    (existing ?: PaymentEntity(
-                        siteId = siteId,
-                        direction = PaymentCategory.directionFor(category),
-                        category = category,
-                        amountPaise = safeAmt,
-                        date = date.trim()
-                    )).copy(
-                        siteId = siteId,
-                        workerId = if (needsWorker) workerId else null,
-                        direction = PaymentCategory.directionFor(category),
-                        category = category,
-                        amountPaise = safeAmt,
-                        mode = mode,
-                        partyName = partyName.trim(),
-                        partyNumber = partyNumber.trim(),
-                        paidByTag = paidByTag.trim().ifEmpty { "Self" },
-                        refNote = refNote.trim(),
-                        receiptPhotoPath = receiptPhoto,
-                        date = date.trim()
-                    )
-                )
-            },
-            enabled = canSave,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
@@ -1211,7 +1435,10 @@ fun AddWorkerToSiteSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var query by remember { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var query by rememberSaveable(siteId) { mutableStateOf("") }
+    var assigning by rememberResettingSaveGuard()
     val candidates = remember(state.workers, siteId, query) {
         state.workers
             .filter { it.currentSiteId != siteId }
@@ -1224,9 +1451,10 @@ fun AddWorkerToSiteSheet(
             .sortedBy { if (it.currentSiteId == null) 0 else 1 } // Unassigned workers first!
     }
 
-    KarkhanaSheet(title = s.addWorker, onDismiss = onDismiss) {
+    KarkhanaSheet(title = s.addWorker, onDismiss = { if (!assigning) onDismiss() }) {
         Button(
             onClick = { onDismiss(); onCreateNew() },
+            enabled = !assigning,
             colors = ButtonDefaults.buttonColors(
                 containerColor = KarkhanaColors.Amber600,
                 contentColor = KarkhanaColors.OnAmber
@@ -1240,6 +1468,7 @@ fun AddWorkerToSiteSheet(
         if (onQuickTemp != null) {
             OutlinedButton(
                 onClick = { onDismiss(); onQuickTemp() },
+                enabled = !assigning,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Icon(AppIcons.Person, null, modifier = Modifier.size(17.dp))
@@ -1260,6 +1489,8 @@ fun AddWorkerToSiteSheet(
                 onValueChange = { query = it },
                 placeholder = { Text(s.searchHint) },
                 leadingIcon = { Icon(AppIcons.Search, null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboard?.hide() }),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1296,7 +1527,13 @@ fun AddWorkerToSiteSheet(
                                 )
                             }
                             OutlinedButton(
-                                onClick = { onPickExisting(w) },
+                                onClick = {
+                                    if (!assigning) {
+                                        assigning = true
+                                        onPickExisting(w)
+                                    }
+                                },
+                                enabled = !assigning,
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
                             ) {
@@ -1320,19 +1557,37 @@ fun QuickTempWorkerSheet(
     onDismiss: () -> Unit
 ) {
     val s = LocalStrings.current
-    var name by remember { mutableStateOf("") }
-    var wageText by remember { mutableStateOf("500") }
-    var paidNow by remember { mutableStateOf(true) }
-    var saving by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var wageText by rememberSaveable { mutableStateOf("500") }
+    var paidNow by rememberSaveable { mutableStateOf(true) }
+    var saving by rememberResettingSaveGuard()
     val wagePaise = UiValidators.parsePositivePaiseStrict(wageText)
     val wageInvalid = wageText.isNotBlank() && wagePaise == null
+    val canSave = name.isNotBlank() && wagePaise != null && wagePaise > 0L && !saving
 
     KarkhanaSheet(
         title = s.quickTempWorker,
-        onDismiss = { if (!saving) onDismiss() }
+        onDismiss = { if (!saving) onDismiss() },
+        footer = {
+            Button(
+                onClick = {
+                    val safeWage = wagePaise ?: return@Button
+                    if (saving) return@Button
+                    keyboard?.hide()
+                    saving = true
+                    onSave(name.trim(), safeWage, paidNow)
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            }
+        }
     ) {
         Text(
-            s.tempWorker,
+            "${s.tempWorker} • ${s.today}: ${s.present}",
             style = MaterialTheme.typography.labelMedium,
             color = KarkhanaColors.Slate600
         )
@@ -1349,29 +1604,40 @@ fun QuickTempWorkerSheet(
             onValueChange = { wageText = it },
             label = { Text("${s.dailyWage} *") },
             isError = wageInvalid,
+            supportingText = if (wageInvalid) ({
+                Text(
+                    s.invalidAmount,
+                    color = KarkhanaColors.Red700,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }) else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus(); keyboard?.hide() }),
             modifier = Modifier.fillMaxWidth()
         )
         Row(
-            modifier = Modifier.fillMaxWidth().clickable { paidNow = !paidNow }.padding(vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .toggleable(
+                    value = paidNow,
+                    role = Role.Switch,
+                    onValueChange = { paidNow = it }
+                )
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(s.paidCashToday, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Switch(checked = paidNow, onCheckedChange = { paidNow = it })
-        }
-        Button(
-            onClick = {
-                val safeWage = wagePaise ?: return@Button
-                if (saving) return@Button
-                saving = true
-                onSave(name.trim(), safeWage, paidNow)
-            },
-            enabled = name.isNotBlank() && wagePaise != null && wagePaise > 0L && !saving,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        ) {
-            Text(if (saving) s.saving else s.save, fontWeight = FontWeight.Bold)
+            Text(
+                s.paidCashToday,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = paidNow, onCheckedChange = null)
         }
     }
 }

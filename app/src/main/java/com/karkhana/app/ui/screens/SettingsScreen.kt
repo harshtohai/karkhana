@@ -1,11 +1,13 @@
 package com.karkhana.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,7 +32,9 @@ import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.util.BackupManager
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.PhotoStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -39,6 +45,7 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val s = LocalStrings.current
+    val isHi = state.lang == AppLang.HI
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -48,8 +55,11 @@ fun SettingsScreen(
     var pendingRestoreUriStr by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeleteRoleTag by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeletePaidByTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDeleteRateName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showEmptyBinConfirm by rememberSaveable { mutableStateOf(false) }
 
     val busy = state.isExportingBackup || state.isRestoringBackup
+    BackHandler(enabled = state.isRestoringBackup) { /* block leaving mid-restore */ }
 
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -59,17 +69,36 @@ fun SettingsScreen(
         }
     }
 
-    val dbSizeKb = remember(state.sites, state.payments, state.attendance) {
-        (context.getDatabasePath(KarkhanaDatabase.DB_NAME).length() / 1024L).coerceAtLeast(1L)
-    }
-    val photoSizeMb = remember(state.workers, state.machines, state.payments) {
-        String.format(Locale.US, "%.2f MB", PhotoStore.totalPhotoBytes(context) / (1024.0 * 1024.0))
+    var dbSizeKb by remember { mutableLongStateOf(1L) }
+    var photoSizeMb by remember { mutableStateOf("0.00 MB") }
+    LaunchedEffect(
+        state.sites.size,
+        state.workers.size,
+        state.machines.size,
+        state.payments.size,
+        state.attendance.size,
+        state.sitePhotos.size,
+        state.recycleBinItems.size,
+        state.isRestoringBackup
+    ) {
+        val (kb, mb) = withContext(Dispatchers.IO) {
+            val d = (context.getDatabasePath(KarkhanaDatabase.DB_NAME).length() / 1024L).coerceAtLeast(1L)
+            val p = String.format(Locale.US, "%.2f MB", PhotoStore.totalPhotoBytes(context) / (1024.0 * 1024.0))
+            d to p
+        }
+        dbSizeKb = kb
+        photoSizeMb = mb
     }
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { KarkhanaTopBar(title = s.settings, onBack = onBack) }
+        topBar = {
+            KarkhanaTopBar(
+                title = s.settings,
+                onBack = { if (!state.isRestoringBackup) onBack() }
+            )
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -140,7 +169,14 @@ fun SettingsScreen(
                                         leadingIcon = if (selected) {
                                             { Icon(AppIcons.Check, null, modifier = Modifier.size(16.dp)) }
                                         } else null,
-                                        label = { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) },
+                                        label = {
+                                            Text(
+                                                label,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = KarkhanaColors.SelectedChipBg,
                                             selectedLabelColor = KarkhanaColors.SelectedChipText,
@@ -233,8 +269,8 @@ fun SettingsScreen(
                                 selected = false,
                                 onClick = { pendingDeleteRoleTag = tag },
                                 label = { Text(tag) },
-                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(14.dp)) },
-                                modifier = Modifier.heightIn(min = 44.dp)
+                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -245,6 +281,14 @@ fun SettingsScreen(
                             onValueChange = { newRoleTag = it },
                             label = { Text(s.addTagHint) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (newRoleTag.isNotBlank()) {
+                                        vm.addRoleTag(newRoleTag)
+                                        newRoleTag = ""
+                                    }
+                                }
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -255,7 +299,11 @@ fun SettingsScreen(
                                     newRoleTag = ""
                                 }
                             },
-                            modifier = Modifier.heightIn(min = 50.dp)
+                            modifier = Modifier
+                                .heightIn(min = 50.dp)
+                                .semantics {
+                                    contentDescription = if (isHi) "रोल टैग जोड़ें" else "Add role tag"
+                                }
                         ) { Text("+", fontWeight = FontWeight.Bold) }
                     }
                 }
@@ -275,8 +323,8 @@ fun SettingsScreen(
                                 selected = false,
                                 onClick = { pendingDeletePaidByTag = tag },
                                 label = { Text(tag) },
-                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(14.dp)) },
-                                modifier = Modifier.heightIn(min = 44.dp)
+                                trailingIcon = { Icon(AppIcons.Close, s.remove, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
@@ -287,6 +335,14 @@ fun SettingsScreen(
                             onValueChange = { newPaidByTag = it },
                             label = { Text(s.addTagHint) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (newPaidByTag.isNotBlank()) {
+                                        vm.addPaidByTag(newPaidByTag)
+                                        newPaidByTag = ""
+                                    }
+                                }
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -297,7 +353,11 @@ fun SettingsScreen(
                                     newPaidByTag = ""
                                 }
                             },
-                            modifier = Modifier.heightIn(min = 50.dp)
+                            modifier = Modifier
+                                .heightIn(min = 50.dp)
+                                .semantics {
+                                    contentDescription = if (isHi) "भुगतानकर्ता टैग जोड़ें" else "Add paid-by tag"
+                                }
                         ) { Text("+", fontWeight = FontWeight.Bold) }
                     }
                 }
@@ -309,6 +369,7 @@ fun SettingsScreen(
                 var rateUnit by rememberSaveable { mutableStateOf("pcs") }
                 var rateAmount by rememberSaveable { mutableStateOf("") }
                 val parsedRate = UiValidators.parsePositivePaiseStrict(rateAmount)
+                val rateInvalid = rateAmount.isNotBlank() && parsedRate == null
                 KarkhanaCard {
                     Text(s.rateCardTitle, style = MaterialTheme.typography.titleMedium)
                     Text(s.rateCardHint, style = MaterialTheme.typography.bodySmall, color = KarkhanaColors.Slate600)
@@ -320,7 +381,7 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
@@ -335,15 +396,16 @@ fun SettingsScreen(
                                         rateName = item.name
                                         rateUnit = item.unit
                                         rateAmount = com.karkhana.app.util.MoneyUtil.paiseToInput(item.defaultRatePaise)
-                                    }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
                                     Text(s.edit, fontSize = MaterialTheme.typography.labelMedium.fontSize)
                                 }
                                 IconButton(
-                                    onClick = { vm.removeConsumableRate(item.name) },
-                                    modifier = Modifier.size(40.dp)
+                                    onClick = { pendingDeleteRateName = item.name },
+                                    modifier = Modifier.size(48.dp)
                                 ) {
-                                    Icon(AppIcons.Close, s.remove, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                    Icon(AppIcons.Close, "${s.remove} ${item.name}", tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -357,7 +419,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                         OutlinedTextField(
                             value = rateUnit,
                             onValueChange = { rateUnit = it },
@@ -369,8 +431,38 @@ fun SettingsScreen(
                             value = rateAmount,
                             onValueChange = { rateAmount = it },
                             label = { Text(s.defaultRateLabel) },
-                            isError = rateAmount.isNotBlank() && parsedRate == null,
-                            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            isError = rateInvalid,
+                            supportingText = if (rateInvalid) {
+                                { Text(s.invalidAmount, color = KarkhanaColors.Red700) }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val paise = parsedRate ?: return@KeyboardActions
+                                    if (rateName.isNotBlank()) {
+                                        val savedName = rateName.trim()
+                                        vm.upsertConsumableRate(
+                                            com.karkhana.app.data.prefs.ConsumableRateItem(
+                                                name = savedName,
+                                                unit = rateUnit.trim().ifEmpty { "pcs" },
+                                                defaultRatePaise = paise
+                                            )
+                                        )
+                                        rateName = ""
+                                        rateUnit = "pcs"
+                                        rateAmount = ""
+                                        scope.launch {
+                                            snackbar.currentSnackbarData?.dismiss()
+                                            snackbar.showSnackbar(
+                                                if (isHi) "$savedName का रेट सेव हुआ।" else "Saved rate for $savedName."
+                                            )
+                                        }
+                                    }
+                                }
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1.1f)
                         )
@@ -379,9 +471,10 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             val paise = parsedRate ?: return@Button
+                            val savedName = rateName.trim()
                             vm.upsertConsumableRate(
                                 com.karkhana.app.data.prefs.ConsumableRateItem(
-                                    name = rateName.trim(),
+                                    name = savedName,
                                     unit = rateUnit.trim().ifEmpty { "pcs" },
                                     defaultRatePaise = paise
                                 )
@@ -389,6 +482,12 @@ fun SettingsScreen(
                             rateName = ""
                             rateUnit = "pcs"
                             rateAmount = ""
+                            scope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                snackbar.showSnackbar(
+                                    if (isHi) "$savedName का रेट सेव हुआ।" else "Saved rate for $savedName."
+                                )
+                            }
                         },
                         enabled = rateName.isNotBlank() && parsedRate != null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -400,6 +499,7 @@ fun SettingsScreen(
 
             // 30-Day Recycle Bin (Deleted Payments & Photos)
             item {
+                val binTitle = s.recycleBin.substringBefore(" (")
                 KarkhanaCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -407,11 +507,14 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("${s.recycleBin} (${state.recycleBinItems.size})", style = MaterialTheme.typography.titleMedium)
+                            Text("$binTitle (${state.recycleBinItems.size})", style = MaterialTheme.typography.titleMedium)
                             Text(s.recycleBinHint, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
                         }
                         if (state.recycleBinItems.isNotEmpty()) {
-                            TextButton(onClick = { vm.clearRecycleBin() }) {
+                            TextButton(
+                                onClick = { showEmptyBinConfirm = true },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
                                 Text(s.emptyBin, color = KarkhanaColors.Red700)
                             }
                         }
@@ -439,12 +542,28 @@ fun SettingsScreen(
                                     OutlinedButton(
                                         onClick = {
                                             vm.restoreRecycleItem(
-                                                item,
-                                                onDone = { scope.launch { snackbar.showSnackbar("${s.restoreItem} ✓") } },
-                                                onError = { scope.launch { snackbar.showSnackbar(s.actionFailed) } }
+                                                item = item,
+                                                onDone = {
+                                                    scope.launch {
+                                                        snackbar.currentSnackbarData?.dismiss()
+                                                        snackbar.showSnackbar("${s.restoreItem} ✓")
+                                                    }
+                                                },
+                                                onError = {
+                                                    scope.launch {
+                                                        snackbar.currentSnackbarData?.dismiss()
+                                                        snackbar.showSnackbar(s.actionFailed)
+                                                    }
+                                                },
+                                                onErrorMessage = { msg ->
+                                                    scope.launch {
+                                                        snackbar.currentSnackbarData?.dismiss()
+                                                        snackbar.showSnackbar(msg)
+                                                    }
+                                                }
                                             )
                                         },
-                                        modifier = Modifier.heightIn(min = 42.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp)
                                     ) {
                                         Text(s.restoreItem, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -480,11 +599,15 @@ fun SettingsScreen(
                 if (uri != null) {
                     vm.restoreBackup(uri) { ok ->
                         scope.launch {
+                            snackbar.currentSnackbarData?.dismiss()
                             snackbar.showSnackbar(if (ok) s.restoreSuccess else s.restoreFailed)
                         }
                     }
                 } else {
-                    scope.launch { snackbar.showSnackbar(s.restoreFailed) }
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        snackbar.showSnackbar(s.restoreFailed)
+                    }
                 }
             },
             onDismiss = { pendingRestoreUriStr = null }
@@ -516,6 +639,42 @@ fun SettingsScreen(
                 vm.removePaidByTag(tag)
             },
             onDismiss = { pendingDeletePaidByTag = null }
+        )
+    }
+
+    pendingDeleteRateName?.let { name ->
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = if (isHi) "क्या \"$name\" का डिफ़ॉल्ट रेट हटाएँ?" else "Remove default rate for \"$name\"?",
+            confirmLabel = s.remove,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                pendingDeleteRateName = null
+                vm.removeConsumableRate(name)
+            },
+            onDismiss = { pendingDeleteRateName = null }
+        )
+    }
+
+    if (showEmptyBinConfirm) {
+        ConfirmDeleteDialog(
+            title = s.emptyBin,
+            message = if (isHi) {
+                "रीसाइकल बिन के सभी ${state.recycleBinItems.size} आइटम और उनके अनलिंक्ड फ़ोटो हमेशा के लिए हट जाएँगे।"
+            } else {
+                "Permanently delete all ${state.recycleBinItems.size} item(s) and unlinked photos in the Recycle Bin?"
+            },
+            confirmLabel = s.emptyBin,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                showEmptyBinConfirm = false
+                vm.clearRecycleBin()
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(s.recycleBinEmpty)
+                }
+            },
+            onDismiss = { showEmptyBinConfirm = false }
         )
     }
 }

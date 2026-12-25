@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,11 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,6 +57,7 @@ import com.karkhana.app.ui.theme.bentoPress
 import com.karkhana.app.ui.theme.doubleTapAction
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -68,6 +75,9 @@ fun HomeScreen(
     onQuickAction: () -> Unit
 ) {
     val s = LocalStrings.current
+    val isHi = state.lang == AppLang.HI
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val today = DateUtil.todayIso()
     val realSites = state.realSites
     val visibleSites = state.orderedVisibleRealSites
@@ -78,7 +88,7 @@ fun HomeScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
     val isSearching = q.isNotEmpty()
-    val isPhotoKeyword = q.equals("photo", true) || q.equals("photos", true) || q == "फोटो"
+    val isPhotoKeyword = q.equals("photo", true) || q.equals("photos", true) || q == "फोटो" || q == "फ़ोटो"
 
     val filteredSites = remember(state.sites, realSites, q, s) {
         if (q.isEmpty()) realSites
@@ -150,6 +160,7 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = animSurfaceBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             // Dual-weight inline header: "Karkhana, 25 Dec"
             Surface(color = animSurfaceBg) {
@@ -158,15 +169,19 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .heightIn(min = 60.dp)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // V2 Brush Devanagari "का" brand mark
+                    // V2 Brush Devanagari "का" brand mark (visible border in Dark mode)
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(11.dp))
-                            .background(Color(0xFF111111)),
+                            .background(if (isDark) Color(0xFF1B1B1B) else Color(0xFF111111))
+                            .then(
+                                if (isDark) Modifier.border(1.dp, KarkhanaColors.Slate200, RoundedCornerShape(11.dp))
+                                else Modifier
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -176,7 +191,7 @@ fun HomeScreen(
                             modifier = Modifier.size(30.dp)
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(color = KarkhanaColors.Slate900, fontWeight = FontWeight.SemiBold)) {
@@ -186,13 +201,13 @@ fun HomeScreen(
                                 append(DateUtil.formatShort(today))
                             }
                         },
-                        fontSize = 19.sp,
+                        fontSize = 18.sp,
                         letterSpacing = (-0.3).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    // 3 compact circular action buttons
+                    // 3 compact circular action buttons (48dp touch targets)
                     HeaderIconCircle(
                         onClick = { vm.toggleThemeMode(isDark) },
                         contentDescription = s.toggleThemeDesc
@@ -209,8 +224,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .height(48.dp)
-                            .widthIn(min = 44.dp)
-                            .padding(horizontal = 2.dp)
+                            .widthIn(min = 48.dp)
                             .semantics {
                                 role = Role.Button
                                 contentDescription = s.toggleLangDesc
@@ -259,7 +273,8 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(64.dp),
+                            .height(64.dp)
+                            .selectableGroup(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -274,6 +289,7 @@ fun HomeScreen(
                             icon = AppIcons.Add,
                             label = s.quickAction,
                             selected = false,
+                            isAction = true,
                             onClick = onQuickAction,
                             modifier = Modifier.weight(1f)
                         )
@@ -314,12 +330,37 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(s.overallMoneyTitle, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText)
-                            Text(
-                                text = if (hideMoney) s.privacyHiddenHint else s.doubleTapToHide,
-                                fontSize = 11.sp,
-                                color = if (hideMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    s.overallMoneyTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = KarkhanaColors.HeroSubText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (hideMoney) s.privacyHiddenHint else s.doubleTapToHide,
+                                    fontSize = 12.sp,
+                                    color = if (hideMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { hideMoney = !hideMoney },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (hideMoney) HomeIcons.EyeOff else HomeIcons.Eye,
+                                    contentDescription = if (hideMoney) {
+                                        if (isHi) "राशि दिखाएँ" else "Show amounts"
+                                    } else {
+                                        if (isHi) "राशि छिपाएँ" else "Hide amounts"
+                                    },
+                                    tint = if (hideMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         AnimatedMoneyText(
@@ -331,7 +372,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(14.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             HeroSubMetric(s.paymentReceived, maskAmt(MoneyUtil.formatPaise(allFin.returnsInPaise)), Color(0xFF4ADE80), Modifier.weight(1f))
-                            HeroSubMetric(s.totalSiteCost, maskAmt(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise)), Color(0xFFF5F5F5), Modifier.weight(1f))
+                            HeroSubMetric(s.totalSiteCost, maskAmt(MoneyUtil.formatPaise(allFin.totalCommittedSpentPaise)), KarkhanaColors.HeroText, Modifier.weight(1f))
                         }
                     }
                 }
@@ -462,8 +503,9 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             state.godownSite?.let { g ->
+                                val godownLabel = s.godown.split(" /").firstOrNull()?.takeIf { it.isNotBlank() } ?: s.godown
                                 QuickPillChip(
-                                    label = s.godown.substringBefore(" /"),
+                                    label = godownLabel,
                                     onClick = { onOpenSite(g.id) },
                                     modifier = Modifier.weight(0.9f)
                                 )
@@ -478,16 +520,20 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     "${s.sites} (${visibleSites.size})",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${s.presentToday}: $presentToday/${assignedActiveWorkers.size}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = KarkhanaColors.Slate600
+                                    color = KarkhanaColors.Slate600,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             val ctaBg = if (isDark) KarkhanaColors.Lime else Color(0xFF141414)
@@ -507,12 +553,12 @@ fun HomeScreen(
                                 Surface(
                                     color = ctaBg,
                                     shape = CircleShape,
-                                    shadowElevation = if (isDark) 0.dp else 2.dp
+                                    shadowElevation = 0.dp
                                 ) {
                                     Row(
                                         modifier = Modifier
-                                            .height(40.dp)
-                                            .padding(start = 8.dp, end = 14.dp),
+                                            .heightIn(min = 40.dp)
+                                            .padding(start = 8.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -531,7 +577,8 @@ fun HomeScreen(
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             letterSpacing = (-0.1).sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -542,24 +589,59 @@ fun HomeScreen(
                     if (visibleSites.isEmpty() && archivedSites.isEmpty()) {
                         item { EmptyState(AppIcons.Site, s.noSitesYet, s.addSite, onAddSite) }
                     } else {
+                        val pinnedList = visibleSites.filter { it.id in state.pinnedSiteIds }
+                        val unpinnedList = visibleSites.filterNot { it.id in state.pinnedSiteIds }
                         items(visibleSites, key = { it.id }) { site ->
                             val fin = finBySite[site.id] ?: com.karkhana.app.data.repository.FinancialSummary()
-                            val idx = visibleSites.indexOfFirst { it.id == site.id }
+                            val isPinned = site.id in state.pinnedSiteIds
+                            val group = if (isPinned) pinnedList else unpinnedList
+                            val gIdx = group.indexOfFirst { it.id == site.id }
                             SiteActivityCard(
                                 site = site,
                                 workerCount = state.workers.count { it.currentSiteId == site.id },
                                 machineCount = state.machines.count { it.currentSiteId == site.id },
                                 photoCount = state.sitePhotos.count { it.siteId == site.id },
                                 fin = fin,
-                                isPinned = site.id in state.pinnedSiteIds,
+                                isPinned = isPinned,
+                                isHi = isHi,
                                 onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                                 onOpenMachines = { onOpenSiteTab(site.id, 1) },
                                 onOpenMoney = { onOpenSiteTab(site.id, 2) },
                                 onOpenPhotos = { onOpenSiteTab(site.id, 3) },
-                                onArchiveToggle = { vm.setSiteArchived(site, archived = true) },
+                                onArchiveToggle = {
+                                    vm.setSiteArchived(
+                                        site = site,
+                                        archived = true,
+                                        onDone = {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = s.siteArchivedMsg,
+                                                    actionLabel = s.undo,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    vm.setSiteArchived(
+                                                        site = site,
+                                                        archived = false,
+                                                        onError = {
+                                                            scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onError = {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.actionFailed)
+                                            }
+                                        }
+                                    )
+                                },
                                 onTogglePin = { vm.togglePinSite(site.id) },
-                                onMoveUp = if (idx > 0) ({ vm.moveSiteInOrder(site.id, -1) }) else null,
-                                onMoveDown = if (idx in 0 until visibleSites.lastIndex) ({ vm.moveSiteInOrder(site.id, 1) }) else null
+                                onMoveUp = if (gIdx > 0) ({ vm.moveSiteInOrder(site.id, -1) }) else null,
+                                onMoveDown = if (gIdx in 0 until group.lastIndex) ({ vm.moveSiteInOrder(site.id, 1) }) else null
                             )
                         }
                         if (archivedSites.isNotEmpty()) {
@@ -615,11 +697,42 @@ fun HomeScreen(
                                         machineCount = state.machines.count { it.currentSiteId == site.id },
                                         photoCount = state.sitePhotos.count { it.siteId == site.id },
                                         fin = fin,
+                                        isHi = isHi,
                                         onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                                         onOpenMachines = { onOpenSiteTab(site.id, 1) },
                                         onOpenMoney = { onOpenSiteTab(site.id, 2) },
                                         onOpenPhotos = { onOpenSiteTab(site.id, 3) },
-                                        onArchiveToggle = { vm.setSiteArchived(site, archived = false) }
+                                        onArchiveToggle = {
+                                            vm.setSiteArchived(
+                                                site = site,
+                                                archived = false,
+                                                onDone = {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        val res = snackbarHostState.showSnackbar(
+                                                            message = s.siteRestoredMsg,
+                                                            actionLabel = s.undo,
+                                                            duration = SnackbarDuration.Short
+                                                        )
+                                                        if (res == SnackbarResult.ActionPerformed) {
+                                                            vm.setSiteArchived(
+                                                                site = site,
+                                                                archived = true,
+                                                                onError = {
+                                                                    scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                onError = {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar(s.actionFailed)
+                                                    }
+                                                }
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -669,6 +782,8 @@ fun HomeScreen(
                                         machineCount = state.machines.count { it.currentSiteId == site.id },
                                         photoCount = state.sitePhotos.count { it.siteId == site.id },
                                         fin = fin,
+                                        isPinned = site.id in state.pinnedSiteIds,
+                                        isHi = isHi,
                                         onOpenAttendance = { onOpenSiteTab(site.id, 0) },
                                         onOpenMachines = { onOpenSiteTab(site.id, 1) },
                                         onOpenMoney = { onOpenSiteTab(site.id, 2) },
@@ -808,7 +923,7 @@ private fun HeaderIconCircle(
     contentDescription: String,
     content: @Composable () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(46.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
         Box(
             modifier = Modifier
                 .size(38.dp)
@@ -828,7 +943,8 @@ private fun BottomDockItem(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isAction: Boolean = false
 ) {
     val activeTint = if (KarkhanaColors.palette.isDark) KarkhanaColors.Lime else KarkhanaColors.Slate900
     val inactiveTint = KarkhanaColors.Slate600
@@ -836,15 +952,19 @@ private fun BottomDockItem(
     Column(
         modifier = modifier
             .fillMaxHeight()
+            .semantics {
+                role = if (isAction) Role.Button else Role.Tab
+                if (!isAction) this.selected = selected
+            }
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(21.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
         Spacer(Modifier.height(3.dp))
         Text(
             label,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = tint,
             maxLines = 1,
@@ -861,7 +981,7 @@ private fun HeroSubMetric(label: String, value: String, color: Color, modifier: 
             .background(KarkhanaColors.HeroCellBg)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Text(label, fontSize = 11.sp, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, fontSize = 12.sp, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         TabularMoneyText(value, color = color, fontSizeSp = 15, fontWeight = FontWeight.SemiBold)
     }
@@ -875,7 +995,7 @@ private fun QuickPillChip(
 ) {
     Surface(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
@@ -896,7 +1016,7 @@ private fun QuickPillChip(
 
 /**
  * Signature Site Activity Card (Reference 2 format + DESIGN.md tokens):
- * Header (photo/icon badge + title + metadata) -> 3 rounded stat sub-tiles ->
+ * Header (photo/icon badge + title + metadata + menu) -> 3 rounded stat sub-tiles ->
  * [Primary Pill | Money Pill | Photo Square].
  */
 @Composable
@@ -907,6 +1027,7 @@ private fun SiteActivityCard(
     photoCount: Int,
     fin: com.karkhana.app.data.repository.FinancialSummary,
     isPinned: Boolean = false,
+    isHi: Boolean = false,
     onOpenAttendance: () -> Unit,
     onOpenMachines: () -> Unit,
     onOpenMoney: () -> Unit,
@@ -919,9 +1040,10 @@ private fun SiteActivityCard(
     val s = LocalStrings.current
     val (stLabel, stFg, stBg) = siteStatusStyle(site.status, s)
     val days = DateUtil.daysElapsed(site.createdAt)
+    val daySpan = if (isHi) "$days दिन" else "${days}d"
     val meta = listOfNotNull(
         site.workType.ifBlank { null },
-        if (days == 0) s.dayOne else "${s.startedLabel} ${DateUtil.formatShortDateFromMs(site.createdAt)} (${days}d)"
+        if (days == 0) s.dayOne else "${s.startedLabel} ${DateUtil.formatShortDateFromMs(site.createdAt)} ($daySpan)"
     ).joinToString(" • ")
     var showQuickMenu by remember { mutableStateOf(false) }
 
@@ -935,7 +1057,7 @@ private fun SiteActivityCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             LocalPhotoImage(
                 photoPath = site.photoPath,
@@ -967,7 +1089,7 @@ private fun SiteActivityCard(
                 if (meta.isNotBlank()) {
                     Text(
                         meta,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = KarkhanaColors.Slate600,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -979,6 +1101,17 @@ private fun SiteActivityCard(
                     StatusPill(s.pinnedBadge, KarkhanaColors.OnLime, KarkhanaColors.Lime)
                 }
                 StatusPill(stLabel, stFg, stBg)
+            }
+            IconButton(
+                onClick = { showQuickMenu = true },
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    HomeIcons.MoreVert,
+                    contentDescription = if (isHi) "और विकल्प" else "More options",
+                    tint = KarkhanaColors.Slate600,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
@@ -1010,19 +1143,19 @@ private fun SiteActivityCard(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .weight(1.1f)
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenAttendance)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(AppIcons.Check, null, tint = KarkhanaColors.OnLime, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        s.workers,
+                        if (isHi) "हाज़िरी" else "Attendance",
                         color = KarkhanaColors.OnLime,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1037,14 +1170,14 @@ private fun SiteActivityCard(
                 border = BorderStroke(1.dp, KarkhanaColors.Slate200),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenMoney)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(AppIcons.Rupee, null, tint = KarkhanaColors.Slate900, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
@@ -1063,7 +1196,7 @@ private fun SiteActivityCard(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, KarkhanaColors.Slate200),
                 modifier = Modifier
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .widthIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenPhotos)
@@ -1071,12 +1204,12 @@ private fun SiteActivityCard(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
                     Icon(AppIcons.Gallery, s.workPhotos, tint = KarkhanaColors.Slate900, modifier = Modifier.size(17.dp))
                     if (photoCount > 0) {
                         Spacer(Modifier.width(3.dp))
-                        Text("$photoCount", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900)
+                        Text("$photoCount", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900)
                     }
                 }
             }
@@ -1088,7 +1221,7 @@ private fun SiteActivityCard(
             containerColor = KarkhanaColors.CardWhite
         ) {
             DropdownMenuItem(
-                text = { Text(s.workers) },
+                text = { Text(if (isHi) "हाज़िरी" else "Attendance") },
                 leadingIcon = { Icon(AppIcons.Workers, null, modifier = Modifier.size(18.dp)) },
                 onClick = { showQuickMenu = false; onOpenAttendance() }
             )
@@ -1112,21 +1245,21 @@ private fun SiteActivityCard(
                 if (onTogglePin != null) {
                     DropdownMenuItem(
                         text = { Text(if (isPinned) s.unpinSite else s.pinSite) },
-                        leadingIcon = { Icon(AppIcons.Check, null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(HomeIcons.Pin, null, modifier = Modifier.size(18.dp)) },
                         onClick = { showQuickMenu = false; onTogglePin() }
                     )
                 }
                 if (onMoveUp != null) {
                     DropdownMenuItem(
                         text = { Text(s.moveUp) },
-                        leadingIcon = { Icon(AppIcons.ArrowUpRight, null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(HomeIcons.ArrowUp, null, modifier = Modifier.size(18.dp)) },
                         onClick = { showQuickMenu = false; onMoveUp() }
                     )
                 }
                 if (onMoveDown != null) {
                     DropdownMenuItem(
                         text = { Text(s.moveDown) },
-                        leadingIcon = { Icon(AppIcons.ArrowDownLeft, null, modifier = Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(HomeIcons.ArrowDown, null, modifier = Modifier.size(18.dp)) },
                         onClick = { showQuickMenu = false; onMoveDown() }
                     )
                 }
@@ -1141,5 +1274,78 @@ private fun SiteActivityCard(
                 )
             }
         }
+    }
+}
+
+private object HomeIcons {
+    val MoreVert: ImageVector by lazy {
+        ImageVector.Builder(name = "HomeMoreVert", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            for (cy in listOf(5f, 12f, 19f)) {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(12f, cy - 1.8f)
+                    arcTo(1.8f, 1.8f, 0f, true, true, 11.99f, cy - 1.8f)
+                    close()
+                }
+            }
+        }.build()
+    }
+
+    val ArrowUp: ImageVector by lazy {
+        ImageVector.Builder(name = "HomeArrowUp", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 19f); lineTo(12f, 5f)
+                moveTo(6f, 11f); lineTo(12f, 5f); lineTo(18f, 11f)
+            }
+        }.build()
+    }
+
+    val ArrowDown: ImageVector by lazy {
+        ImageVector.Builder(name = "HomeArrowDown", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 5f); lineTo(12f, 19f)
+                moveTo(6f, 13f); lineTo(12f, 19f); lineTo(18f, 13f)
+            }
+        }.build()
+    }
+
+    val Pin: ImageVector by lazy {
+        ImageVector.Builder(name = "HomePin", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(12f, 17f); lineTo(12f, 22f)
+                moveTo(5f, 17f); lineTo(19f, 17f)
+                lineTo(16f, 12f); lineTo(16f, 5f); lineTo(18f, 3f); lineTo(6f, 3f); lineTo(8f, 5f); lineTo(8f, 12f); close()
+            }
+        }.build()
+    }
+
+    val Eye: ImageVector by lazy {
+        ImageVector.Builder(name = "HomeEye", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(2f, 12f)
+                curveTo(5f, 6.5f, 8.5f, 5f, 12f, 5f)
+                curveTo(15.5f, 5f, 19f, 6.5f, 22f, 12f)
+                curveTo(19f, 17.5f, 15.5f, 19f, 12f, 19f)
+                curveTo(8.5f, 19f, 5f, 17.5f, 2f, 12f)
+                close()
+                moveTo(12f, 9f)
+                arcTo(3f, 3f, 0f, true, true, 11.99f, 9f)
+                close()
+            }
+        }.build()
+    }
+
+    val EyeOff: ImageVector by lazy {
+        ImageVector.Builder(name = "HomeEyeOff", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(3f, 3f); lineTo(21f, 21f)
+                moveTo(10.6f, 10.6f); arcTo(2f, 2f, 0f, false, false, 13.4f, 13.4f)
+                moveTo(6.5f, 6.5f); curveTo(4.6f, 7.9f, 3.1f, 9.7f, 2f, 12f)
+                curveTo(5f, 17.5f, 8.5f, 19f, 12f, 19f)
+                curveTo(13.9f, 19f, 15.7f, 18.4f, 17.5f, 17.5f)
+                moveTo(9.9f, 5.2f); curveTo(10.6f, 5.1f, 11.3f, 5f, 12f, 5f)
+                curveTo(15.5f, 5f, 19f, 6.5f, 22f, 12f)
+                curveTo(21.2f, 13.5f, 20.3f, 14.8f, 19.2f, 15.8f)
+            }
+        }.build()
     }
 }

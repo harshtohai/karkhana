@@ -15,27 +15,34 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Karkhana V2 "Forged Snap" motion tokens.
@@ -98,52 +105,132 @@ fun Modifier.bentoPress(
 }
 
 /**
- * Fires [onStep] immediately on tap and repeats smoothly while held down,
- * emitting a light haptic tick on every step.
+ * Fires [onStep] cleanly on tap (after verifying no drag/scroll cancel) and repeats
+ * smoothly while held steady, with structured coroutine cancellation, visual press-scale
+ * feedback, crisp haptics, and TalkBack button semantics.
  */
 fun Modifier.holdRepeat(
     enabled: Boolean = true,
     initialDelayMs: Long = 280L,
     repeatIntervalMs: Long = 85L,
+    contentDescription: String? = null,
     onStep: () -> Unit
 ): Modifier = composed {
-    if (!enabled) return@composed this
     val currentOnStep by rememberUpdatedState(onStep)
-    val scope = rememberCoroutineScope()
+    val currentEnabled by rememberUpdatedState(enabled)
     val haptic = LocalHapticFeedback.current
-    this.pointerInput(enabled) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            currentOnStep()
-            val repeatJob = scope.launch {
-                delay(initialDelayMs)
-                while (true) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    currentOnStep()
-                    delay(repeatIntervalMs)
-                }
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.93f else 1f,
+        animationSpec = Motion.SnapSpring,
+        label = "holdRepeatScale"
+    )
+    val semanticsMod = Modifier.semantics(mergeDescendants = true) {
+        role = Role.Button
+        if (contentDescription != null) {
+            this.contentDescription = contentDescription
+        }
+        if (!currentEnabled) {
+            disabled()
+        } else {
+            onClick(label = contentDescription) {
+                currentOnStep()
+                true
             }
-            waitForUpOrCancellation()
-            repeatJob.cancel()
         }
     }
+    if (!enabled) {
+        return@composed this.then(semanticsMod)
+    }
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .then(semanticsMod)
+        .pointerInput(enabled) {
+            val touchSlop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (down.isConsumed) return@awaitEachGesture
+                pressed = true
+                var repeatFired = false
+                var released = false
+                try {
+                    var nextDelayMs = initialDelayMs
+                    while (true) {
+                        val outcome: Boolean? = withTimeoutOrNull(nextDelayMs) {
+                            var result: Boolean? = null
+                            while (result == null) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val tracked = event.changes.firstOrNull { it.id == down.id }
+                                result = when {
+                                    tracked == null -> false
+                                    !tracked.pressed -> !tracked.isConsumed
+                                    tracked.isConsumed -> false
+                                    (tracked.position - down.position).getDistance() > touchSlop -> false
+                                    else -> null
+                                }
+                            }
+                            result
+                        }
+                        if (outcome == null) {
+                            if (!currentEnabled) break
+                            if (!repeatFired) {
+                                repeatFired = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            } else {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            currentOnStep()
+                            nextDelayMs = repeatIntervalMs
+                        } else {
+                            released = outcome
+                            break
+                        }
+                    }
+                    if (!repeatFired && released && currentEnabled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentOnStep()
+                    }
+                } finally {
+                    pressed = false
+                }
+            }
+        }
 }
 
 /**
- * Detects double-tap with a crisp haptic confirmation.
+ * Detects double-tap with a crisp haptic confirmation and optional TalkBack custom action.
  */
-fun Modifier.doubleTapAction(onDoubleTap: () -> Unit): Modifier = composed {
+fun Modifier.doubleTapAction(
+    onClickLabel: String? = null,
+    onDoubleTap: () -> Unit
+): Modifier = composed {
     val currentCallback by rememberUpdatedState(onDoubleTap)
     val haptic = LocalHapticFeedback.current
-    this.pointerInput(Unit) {
-        detectTapGestures(
-            onDoubleTap = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                currentCallback()
-            }
-        )
+    val a11yMod = if (!onClickLabel.isNullOrBlank()) {
+        Modifier.semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(label = onClickLabel) {
+                    currentCallback()
+                    true
+                }
+            )
+        }
+    } else {
+        Modifier
     }
+    this
+        .then(a11yMod)
+        .pointerInput(Unit) {
+            detectTapGestures(
+                onDoubleTap = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentCallback()
+                }
+            )
+        }
 }
 
 /**

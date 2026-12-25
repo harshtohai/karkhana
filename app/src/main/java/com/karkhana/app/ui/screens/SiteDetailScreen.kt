@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,13 +24,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,7 +56,9 @@ import com.karkhana.app.ui.theme.doubleTapAction
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 import com.karkhana.app.util.ReportExporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,7 +108,7 @@ fun SiteDetailScreen(
     var duplicatePaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var hideHisabMoney by rememberSaveable { mutableStateOf(false) }
     var billsOnly by rememberSaveable { mutableStateOf(false) }
-    var viewingBillIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var viewingBillPaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showEditSite by rememberSaveable { mutableStateOf(false) }
     var showDeleteSite by rememberSaveable { mutableStateOf(false) }
     var showAddSitePhoto by rememberSaveable { mutableStateOf(false) }
@@ -119,6 +127,7 @@ fun SiteDetailScreen(
         state.consumables.filter { it.siteId == siteId }.map { it to state.consumableBalance(it.id) }
     }
     val sitePayments = remember(state.payments, siteId) { state.payments.filter { it.siteId == siteId } }
+    val siteBillPayments = remember(sitePayments) { sitePayments.filter { !it.receiptPhotoPath.isNullOrBlank() } }
     val fin = remember(state.attendance, state.payments, siteId) { vm.siteFinancials(siteId, state) }
     val ledgerByWorker = remember(state.attendance, state.payments, siteWorkers) {
         siteWorkers.associate { it.id to vm.workerLedger(it.id, null, state) }
@@ -170,7 +179,7 @@ fun SiteDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(KarkhanaColors.SurfaceBg)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -183,13 +192,20 @@ fun SiteDetailScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        StatusPill(
-                            label = "${sitePhotos.size} ${s.photosLabel}",
-                            textColor = KarkhanaColors.Blue700,
-                            bgColor = KarkhanaColors.Blue100,
-                            icon = AppIcons.Gallery,
-                            modifier = Modifier.clickable { selectedTab = infoTabIndex }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { selectedTab = infoTabIndex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            StatusPill(
+                                label = "${sitePhotos.size} ${s.photosLabel}",
+                                textColor = KarkhanaColors.Blue700,
+                                bgColor = KarkhanaColors.Blue100,
+                                icon = AppIcons.Gallery
+                            )
+                        }
                     }
                 }
                 BentoSegmentedTabs(
@@ -256,37 +272,51 @@ fun SiteDetailScreen(
                 ) {
                     item {
                         val dateHaptic = LocalHapticFeedback.current
-                        var swipeAccum by remember { mutableFloatStateOf(0f) }
+                        val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
+                        var swipeAccumX by remember { mutableFloatStateOf(0f) }
+                        var swipeAccumY by remember { mutableFloatStateOf(0f) }
                         var swipeFired by remember { mutableStateOf(false) }
-                        KarkhanaCard(
-                            modifier = Modifier.pointerInput(attDate) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { swipeAccum = 0f; swipeFired = false },
-                                    onHorizontalDrag = { _, dragAmount ->
-                                        if (swipeFired) return@detectHorizontalDragGestures
-                                        swipeAccum += dragAmount
-                                        if (swipeAccum > 85f) {
-                                            swipeFired = true
-                                            dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            attDate = DateUtil.shiftDateIso(attDate, -1)
-                                        } else if (swipeAccum < -85f) {
-                                            swipeFired = true
-                                            val next = DateUtil.shiftDateIso(attDate, 1)
-                                            if (next <= DateUtil.todayIso()) {
-                                                dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                attDate = next
-                                            } else {
-                                                dateHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
-                                            }
-                                        }
-                                    }
-                                )
-                            },
-                            contentPadding = 10.dp
-                        ) {
+                        val pCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
+                        val hCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
+                        val attSummaryDesc = "${s.present}: $pCount, ${s.halfDay}: $hCount, ${displayedWorkers.size}"
+                        KarkhanaCard(contentPadding = 10.dp) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(attDate, swipeThresholdPx) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = {
+                                                swipeAccumX = 0f
+                                                swipeAccumY = 0f
+                                                swipeFired = false
+                                            },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                if (swipeFired) return@detectHorizontalDragGestures
+                                                val dy = change.position.y - change.previousPosition.y
+                                                swipeAccumX += dragAmount
+                                                swipeAccumY += abs(dy)
+                                                if (abs(swipeAccumX) > swipeThresholdPx && abs(swipeAccumX) > swipeAccumY * 1.2f) {
+                                                    swipeFired = true
+                                                    if (swipeAccumX > 0f) {
+                                                        dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        attDate = DateUtil.shiftDateIso(attDate, -1)
+                                                    } else {
+                                                        val next = DateUtil.shiftDateIso(attDate, 1)
+                                                        if (next <= DateUtil.todayIso()) {
+                                                            dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            attDate = next
+                                                        } else {
+                                                            dateHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            scope.launch {
+                                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                                snackbarHostState.showSnackbar(s.futureAttendanceBlocked)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -300,9 +330,11 @@ fun SiteDetailScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { showAttDatePicker = true }
-                                        .padding(vertical = 4.dp, horizontal = 6.dp)
+                                        .padding(vertical = 4.dp, horizontal = 6.dp),
+                                    verticalArrangement = Arrangement.Center
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -320,12 +352,11 @@ fun SiteDetailScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    val pCount = siteWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
-                                    val hCount = siteWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
                                     Text(
-                                        "${s.presentShort}: $pCount  •  ${s.halfShort}: $hCount  /  ${siteWorkers.size}",
+                                        "${s.presentShort}: $pCount  •  ${s.halfShort}: $hCount  /  ${displayedWorkers.size}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = KarkhanaColors.Slate600
+                                        color = KarkhanaColors.Slate600,
+                                        modifier = Modifier.semantics { contentDescription = attSummaryDesc }
                                     )
                                     if (UiValidators.isFutureIsoDate(attDate)) {
                                         Text(
@@ -351,7 +382,7 @@ fun SiteDetailScreen(
                                     )
                                 }
                             }
-                            if (siteWorkers.isNotEmpty()) {
+                            if (displayedWorkers.isNotEmpty()) {
                                 val isFuture = UiValidators.isFutureIsoDate(attDate)
                                 Spacer(Modifier.height(6.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -365,12 +396,20 @@ fun SiteDetailScreen(
                                         onClick = {
                                             val capturedDate = attDate
                                             if (UiValidators.isFutureIsoDate(capturedDate)) {
-                                                scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.futureAttendanceBlocked)
+                                                }
                                                 return@Button
                                             }
                                             vm.markAllPresent(
-                                                siteWorkers, siteId, capturedDate,
-                                                onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                                displayedWorkers, siteId, capturedDate,
+                                                onError = {
+                                                    scope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar(s.actionFailed)
+                                                    }
+                                                },
                                                 onDoneWithPrevious = { changed ->
                                                     scope.launch {
                                                         snackbarHostState.currentSnackbarData?.dismiss()
@@ -386,7 +425,7 @@ fun SiteDetailScreen(
                                                 }
                                             )
                                         },
-                                        enabled = !isFuture && siteWorkers.isNotEmpty(),
+                                        enabled = !isFuture && displayedWorkers.isNotEmpty(),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = KarkhanaColors.SelectedChipBg,
                                             contentColor = KarkhanaColors.SelectedChipText
@@ -413,7 +452,8 @@ fun SiteDetailScreen(
                                     FilterChip(
                                         selected = showTempWorkers,
                                         onClick = { showTempWorkers = !showTempWorkers },
-                                        label = { Text("${s.showTempWorkers} (${tempWorkers.size})") }
+                                        label = { Text("${s.showTempWorkers} (${tempWorkers.size})") },
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                             }
@@ -437,7 +477,7 @@ fun SiteDetailScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(worker.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            StatusPill(if (isTemp) s.showTempWorkers else worker.roleTag, KarkhanaColors.Slate900, if (isTemp) KarkhanaColors.Amber100 else KarkhanaColors.Gray100)
+                                            StatusPill(if (isTemp) s.tempWorker else worker.roleTag, KarkhanaColors.Slate900, if (isTemp) KarkhanaColors.Amber100 else KarkhanaColors.Gray100)
                                             Text("${MoneyUtil.formatPaise(wage)}${s.perDay}", style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate600)
                                         }
                                         if (att != null && att.siteId != siteId) {
@@ -461,22 +501,31 @@ fun SiteDetailScreen(
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 // 1-tap attendance pills (48dp+ thumb target, clear plain labels, no future dates)
+                                val isSunlight = KarkhanaColors.HeroBg == Color.Black
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AttPill(
                                         label = s.presentPill,
                                         selected = att?.status == AttendanceStatus.PRESENT,
-                                        fg = KarkhanaColors.Lime,
-                                        bg = KarkhanaColors.LimeSoft,
+                                        activeBg = KarkhanaColors.Lime,
+                                        activeFg = KarkhanaColors.OnLime,
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
                                         if (UiValidators.isFutureIsoDate(capturedDate)) {
-                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.futureAttendanceBlocked)
+                                            }
                                             return@AttPill
                                         }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.PRESENT,
-                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onError = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                }
+                                            },
                                             onSavedWithUndo = { prev ->
                                                 scope.launch {
                                                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -489,18 +538,26 @@ fun SiteDetailScreen(
                                     AttPill(
                                         label = "½ ${s.halfPill}",
                                         selected = att?.status == AttendanceStatus.HALF_DAY,
-                                        fg = KarkhanaColors.Amber700,
-                                        bg = KarkhanaColors.Amber100,
+                                        activeBg = if (isSunlight) KarkhanaColors.Amber700 else Color(0xFFF59E0B),
+                                        activeFg = if (isSunlight) Color.White else Color(0xFF141414),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
                                         if (UiValidators.isFutureIsoDate(capturedDate)) {
-                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.futureAttendanceBlocked)
+                                            }
                                             return@AttPill
                                         }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.HALF_DAY,
-                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onError = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                }
+                                            },
                                             onSavedWithUndo = { prev ->
                                                 scope.launch {
                                                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -513,18 +570,26 @@ fun SiteDetailScreen(
                                     AttPill(
                                         label = s.absentPill,
                                         selected = att?.status == AttendanceStatus.ABSENT,
-                                        fg = KarkhanaColors.Red700,
-                                        bg = KarkhanaColors.Red100,
+                                        activeBg = KarkhanaColors.Vermilion,
+                                        activeFg = if (isSunlight) Color.White else Color(0xFF141414),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         val capturedDate = attDate
                                         if (UiValidators.isFutureIsoDate(capturedDate)) {
-                                            scope.launch { snackbarHostState.showSnackbar(s.futureAttendanceBlocked) }
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.futureAttendanceBlocked)
+                                            }
                                             return@AttPill
                                         }
                                         vm.markAttendance(
                                             worker.id, siteId, capturedDate, AttendanceStatus.ABSENT,
-                                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } },
+                                            onError = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                }
+                                            },
                                             onSavedWithUndo = { prev ->
                                                 scope.launch {
                                                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -613,7 +678,23 @@ fun SiteDetailScreen(
                                             },
                                             onClick = {
                                                 showMachineMenu = false
-                                                vm.updateMachineStateQuick(m, st)
+                                                val stLbl = machineStateLabel(st, s)
+                                                vm.updateMachineStateQuick(
+                                                    m,
+                                                    st,
+                                                    onDone = {
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar("${m.name}: $stLbl")
+                                                        }
+                                                    },
+                                                    onError = {
+                                                        scope.launch {
+                                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                                            snackbarHostState.showSnackbar(s.actionFailed)
+                                                        }
+                                                    }
+                                                )
                                             }
                                         )
                                     }
@@ -670,13 +751,13 @@ fun SiteDetailScreen(
                                             onClick = { deleteConsumableId = item.id },
                                             modifier = Modifier.size(48.dp)
                                         ) {
-                                            Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
+                                            Icon(AppIcons.Delete, "${s.delete} ${item.name}", tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
                                     HorizontalDivider(color = KarkhanaColors.Slate200, thickness = 1.dp)
                                     Spacer(Modifier.height(8.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(s.added, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
                                             TabularMoneyText("${MoneyUtil.formatQty(added)} ${item.unit}", fontSizeSp = 14)
@@ -703,7 +784,7 @@ fun SiteDetailScreen(
                                                 logConsumableDir = ConsumableDirection.ADDED
                                             },
                                             shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                         ) { Text("+ ${s.added}", color = KarkhanaColors.Green700, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                         OutlinedButton(
                                             onClick = {
@@ -711,7 +792,7 @@ fun SiteDetailScreen(
                                                 logConsumableDir = ConsumableDirection.USED
                                             },
                                             shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                         ) { Text("− ${s.used}", color = KarkhanaColors.Red700, fontWeight = FontWeight.SemiBold, maxLines = 1) }
                                     }
                                 }
@@ -723,7 +804,6 @@ fun SiteDetailScreen(
 
             // ==================== TAB 3: HISAB (MONEY & PAYMENT LABELS) ====================
             "hisab" -> {
-                val siteBillPayments = remember(sitePayments) { sitePayments.filter { !it.receiptPhotoPath.isNullOrBlank() } }
                 val displayedPayments = if (billsOnly) siteBillPayments else sitePayments
                 val maskAmt: (String) -> String = { if (hideHisabMoney) "₹•••••" else it }
                 LazyColumn(
@@ -740,23 +820,61 @@ fun SiteDetailScreen(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(s.profitLoss, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.HeroSubText)
-                                Text(
-                                    if (hideHisabMoney) s.privacyHiddenHint else s.doubleTapToHide,
-                                    fontSize = 11.sp,
-                                    color = if (hideHisabMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(s.profitLoss, style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.HeroSubText)
+                                    Text(
+                                        if (hideHisabMoney) s.privacyHiddenHint else s.doubleTapToHide,
+                                        fontSize = 12.sp,
+                                        color = if (hideHisabMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { hideHisabMoney = !hideHisabMoney },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    val eyeColor = if (hideHisabMoney) KarkhanaColors.Lime else KarkhanaColors.HeroSubText
+                                    Canvas(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .semantics {
+                                                contentDescription = if (hideHisabMoney) s.privacyHiddenHint else s.doubleTapToHide
+                                            }
+                                    ) {
+                                        val w = size.width
+                                        val h = size.height
+                                        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                                        val path = androidx.compose.ui.graphics.Path().apply {
+                                            moveTo(w * 0.08f, h * 0.5f)
+                                            quadraticTo(w * 0.5f, h * 0.1f, w * 0.92f, h * 0.5f)
+                                            quadraticTo(w * 0.5f, h * 0.9f, w * 0.08f, h * 0.5f)
+                                            close()
+                                        }
+                                        drawPath(path, color = eyeColor, style = stroke)
+                                        drawCircle(color = eyeColor, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.5f))
+                                        if (hideHisabMoney) {
+                                            drawLine(
+                                                color = eyeColor,
+                                                start = Offset(w * 0.18f, h * 0.82f),
+                                                end = Offset(w * 0.82f, h * 0.18f),
+                                                strokeWidth = 2.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            TabularMoneyText(
+                            AnimatedMoneyText(
                                 maskAmt(MoneyUtil.formatPaise(fin.profitLossPaise, true)),
                                 color = if (hideHisabMoney) KarkhanaColors.HeroSubText else if (fin.profitLossPaise >= 0) Color(0xFFDCFCE7) else Color(0xFFFEE2E2),
                                 fontSizeSp = 28
                             )
                             Spacer(Modifier.height(10.dp))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(s.paymentReceived, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     TabularMoneyText(maskAmt(MoneyUtil.formatPaise(fin.returnsInPaise)), color = Color(0xFFDCFCE7), fontSizeSp = 16)
@@ -797,18 +915,18 @@ fun SiteDetailScreen(
                                     FilterChip(
                                         selected = billsOnly,
                                         onClick = { billsOnly = !billsOnly },
-                                        label = { Text(s.billsOnly) }
+                                        label = { Text(s.billsOnly) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(siteBillPayments.size) { idx ->
-                                        val bp = siteBillPayments[idx]
+                                    items(siteBillPayments, key = { it.id }) { bp ->
                                         Column(
                                             modifier = Modifier
                                                 .width(74.dp)
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable { viewingBillIndex = idx },
+                                                .clickable { viewingBillPaymentId = bp.id },
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             LocalPhotoImage(
@@ -820,7 +938,7 @@ fun SiteDetailScreen(
                                             )
                                             Text(
                                                 maskAmt(MoneyUtil.formatPaise(bp.amountPaise)),
-                                                fontSize = 11.sp,
+                                                fontSize = 12.sp,
                                                 color = KarkhanaColors.Slate600,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -859,7 +977,8 @@ fun SiteDetailScreen(
                                                 ReportExporter.shareFile(context, file, "application/pdf", s.shareSiteReport)
                                             }.onSuccess { shared ->
                                                 if (!shared) snackbarHostState.showSnackbar(s.shareError)
-                                            }.onFailure {
+                                            }.onFailure { e ->
+                                                if (e is CancellationException) throw e
                                                 snackbarHostState.showSnackbar(s.shareError)
                                             }
                                             exporting = false
@@ -886,7 +1005,8 @@ fun SiteDetailScreen(
                                                 ReportExporter.shareFile(context, file, "image/png", s.shareSiteReport)
                                             }.onSuccess { shared ->
                                                 if (!shared) snackbarHostState.showSnackbar(s.shareError)
-                                            }.onFailure {
+                                            }.onFailure { e ->
+                                                if (e is CancellationException) throw e
                                                 snackbarHostState.showSnackbar(s.shareError)
                                             }
                                             exporting = false
@@ -919,8 +1039,37 @@ fun SiteDetailScreen(
                                 onDelete = {
                                     vm.deletePayment(
                                         p,
-                                        onDone = { scope.launch { snackbarHostState.showSnackbar(s.movedToBin) } },
-                                        onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
+                                        onDone = {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = s.movedToBin,
+                                                    actionLabel = s.undo,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    val binItem = vm.uiState.value.recycleBinItems
+                                                        .firstOrNull { it.id.startsWith("pay_${p.id}_") }
+                                                    if (binItem != null) {
+                                                        vm.restoreRecycleItem(
+                                                            binItem,
+                                                            onError = {
+                                                                scope.launch {
+                                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                                }
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onError = {
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.actionFailed)
+                                            }
+                                        }
                                     )
                                 }
                             )
@@ -935,7 +1084,7 @@ fun SiteDetailScreen(
                 LazyColumn(
                     state = infoListState,
                     modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 40.dp),
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, if (site.isGodown) 40.dp else 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
@@ -970,7 +1119,7 @@ fun SiteDetailScreen(
                             if (site.clientPhone.isNotBlank()) {
                                 Column(
                                     modifier = Modifier
-                                        .padding(vertical = 4.dp)
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             runCatching {
@@ -978,7 +1127,8 @@ fun SiteDetailScreen(
                                                 context.startActivity(intent)
                                             }
                                         }
-                                        .padding(vertical = 2.dp)
+                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(s.clientPhone, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.Slate600)
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -992,8 +1142,16 @@ fun SiteDetailScreen(
                     }
                     if (!site.isGodown && pinnedPhotos.isNotEmpty()) {
                         item {
-                            KarkhanaCard(contentPadding = 12.dp, borderColor = KarkhanaColors.Lime) {
-                                Text("${s.pinnedDrawings} (${pinnedPhotos.size})", style = MaterialTheme.typography.titleSmall)
+                            KarkhanaCard(contentPadding = 12.dp, borderColor = KarkhanaColors.Slate200) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("${s.pinnedDrawings} (${pinnedPhotos.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusPill(s.pinnedBadge, KarkhanaColors.OnLime, KarkhanaColors.Lime)
+                                }
                                 Spacer(Modifier.height(8.dp))
                                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(pinnedPhotos, key = { "pin_${it.id}" }) { sp ->
@@ -1033,14 +1191,20 @@ fun SiteDetailScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("${s.workPhotos} (${sitePhotos.size})", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "${s.workPhotos} (${sitePhotos.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     TextButton(
                                         onClick = { showAddSitePhoto = true },
                                         modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Icon(AppIcons.Camera, null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(s.addWorkPhoto, fontWeight = FontWeight.Bold)
+                                        Text(s.addWorkPhoto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 if (sitePhotos.isEmpty()) {
@@ -1099,7 +1263,24 @@ fun SiteDetailScreen(
                                     items = SiteStatus.ALL,
                                     selected = site.status,
                                     labelMapper = { siteStatusLabel(it, s) },
-                                    onSelect = { newSt -> vm.saveSite(site.copy(status = newSt)) }
+                                    onSelect = { newSt ->
+                                        val lbl = siteStatusLabel(newSt, s)
+                                        vm.saveSite(
+                                            site.copy(status = newSt),
+                                            onDone = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar("${site.name}: $lbl")
+                                                }
+                                            },
+                                            onError = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                }
+                                            }
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -1112,11 +1293,15 @@ fun SiteDetailScreen(
                                         archived = !isArchived,
                                         onDone = {
                                             scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
                                                 snackbarHostState.showSnackbar(if (isArchived) s.siteRestoredMsg else s.siteArchivedMsg)
                                             }
                                         },
                                         onError = {
-                                            scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(s.actionFailed)
+                                            }
                                         }
                                     )
                                 },
@@ -1135,7 +1320,7 @@ fun SiteDetailScreen(
                             ) {
                                 Icon(AppIcons.Delete, null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("${s.delete} ${site.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${site.name} — ${s.delete}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1167,10 +1352,17 @@ fun SiteDetailScreen(
                     siteId,
                     onDone = {
                         showAddWorker = false
-                        scope.launch { snackbarHostState.showSnackbar("${worker.name} → ${site.name}") }
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${worker.name} → ${site.name}")
+                        }
                     },
                     onError = {
-                        scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                        showAddWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
                     }
                 )
             },
@@ -1187,10 +1379,18 @@ fun SiteDetailScreen(
                     paidCashToday = paidNow,
                     onDone = {
                         showQuickTempWorker = false
-                        scope.launch { snackbarHostState.showSnackbar("$name (${s.showTempWorkers}) → ${site.name}") }
+                        showTempWorkers = true
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("$name (${s.tempWorker}) → ${site.name}")
+                        }
                     },
                     onError = {
-                        scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                        showQuickTempWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
                     }
                 )
             },
@@ -1201,8 +1401,17 @@ fun SiteDetailScreen(
         WorkerFormSheet(
             existing = null, state = state, defaultSiteId = siteId,
             onSave = { name, phone, role, photo, sid, wage, eff ->
-                vm.saveWorker(null, name, phone, role, photo, sid, wage, eff)
-                showCreateNewWorker = false
+                vm.saveWorker(
+                    null, name, phone, role, photo, sid, wage, eff,
+                    onDone = { showCreateNewWorker = false },
+                    onError = {
+                        showCreateNewWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showCreateNewWorker = false }
         )
@@ -1211,162 +1420,284 @@ fun SiteDetailScreen(
         MachineFormSheet(
             existing = null, state = state, defaultSiteId = siteId,
             onSave = { name, type, serial, st, loc, photo, notes ->
-                vm.saveMachine(null, name, type, serial, st, loc, photo, notes)
-                showAddMachine = false
+                vm.saveMachine(
+                    null, name, type, serial, st, loc, photo, notes,
+                    onDone = { showAddMachine = false },
+                    onError = {
+                        showAddMachine = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showAddMachine = false }
         )
     }
-    moveTargetMachineId?.let { id ->
-        val m = state.machines.firstOrNull { it.id == id }
-        if (m == null) {
-            moveTargetMachineId = null
-        } else {
-            MoveMachineSheet(
-                machine = m, state = state,
-                onMove = { to, st, note, photo ->
-                    vm.moveMachine(m, to, st, note, photo)
-                    moveTargetMachineId = null
-                },
-                onDismiss = { moveTargetMachineId = null }
-            )
-        }
+    val moveMachineTarget = moveTargetMachineId?.let { id -> state.machines.firstOrNull { it.id == id } }
+    LaunchedEffect(moveTargetMachineId, moveMachineTarget) {
+        if (moveTargetMachineId != null && moveMachineTarget == null) moveTargetMachineId = null
+    }
+    if (moveMachineTarget != null) {
+        MoveMachineSheet(
+            machine = moveMachineTarget, state = state,
+            onMove = { to, st, note, photo ->
+                vm.moveMachine(
+                    moveMachineTarget, to, st, note, photo,
+                    onDone = { moveTargetMachineId = null },
+                    onError = {
+                        moveTargetMachineId = null
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { moveTargetMachineId = null }
+        )
     }
     if (showAddConsumable) {
         AddConsumableSheet(
             state = state,
             onSave = { name, unit, qty, cost, mode, party, num, paidBy ->
-                vm.addConsumable(siteId, name, unit, qty, cost, mode, party, num, paidBy)
-                showAddConsumable = false
+                vm.addConsumable(
+                    siteId, name, unit, qty, cost, mode, party, num, paidBy,
+                    onDone = { showAddConsumable = false },
+                    onError = {
+                        showAddConsumable = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showAddConsumable = false }
         )
     }
-    logConsumableId?.let { cid ->
-        val item = state.consumables.firstOrNull { it.id == cid }
-        if (item == null) {
-            logConsumableId = null
-        } else {
-            val stockLeft = state.consumableBalance(item.id).third
-            ConsumableLogSheet(
-                consumable = item,
-                direction = logConsumableDir,
-                state = state,
-                currentStockLeft = stockLeft,
-                onSave = { qty, note, cost, mode, party, num, paidBy ->
-                    vm.logConsumable(item, logConsumableDir, qty, note, cost, mode, party, num, paidBy)
-                    logConsumableId = null
-                },
-                onDismiss = { logConsumableId = null }
-            )
-        }
+    val logConsumableTarget = logConsumableId?.let { cid -> state.consumables.firstOrNull { it.id == cid } }
+    LaunchedEffect(logConsumableId, logConsumableTarget) {
+        if (logConsumableId != null && logConsumableTarget == null) logConsumableId = null
     }
-    deleteConsumableId?.let { cid ->
-        val item = state.consumables.firstOrNull { it.id == cid }
-        if (item == null) {
-            deleteConsumableId = null
-        } else {
-            ConfirmDeleteDialog(
-                title = s.delete,
-                message = "${s.confirmDelete} (${item.name})",
-                confirmLabel = s.delete,
-                cancelLabel = s.cancel,
-                onConfirm = {
-                    deleteConsumableId = null
-                    vm.deleteConsumable(
-                        item,
-                        onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
-                    )
-                },
-                onDismiss = { deleteConsumableId = null }
-            )
-        }
+    if (logConsumableTarget != null) {
+        val stockLeft = state.consumableBalance(logConsumableTarget.id).third
+        ConsumableLogSheet(
+            consumable = logConsumableTarget,
+            direction = logConsumableDir,
+            state = state,
+            currentStockLeft = stockLeft,
+            onSave = { qty, note, cost, mode, party, num, paidBy ->
+                vm.logConsumable(
+                    logConsumableTarget, logConsumableDir, qty, note, cost, mode, party, num, paidBy,
+                    onDone = { logConsumableId = null },
+                    onError = {
+                        logConsumableId = null
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { logConsumableId = null }
+        )
+    }
+    val deleteConsumableTarget = deleteConsumableId?.let { cid -> state.consumables.firstOrNull { it.id == cid } }
+    LaunchedEffect(deleteConsumableId, deleteConsumableTarget) {
+        if (deleteConsumableId != null && deleteConsumableTarget == null) deleteConsumableId = null
+    }
+    if (deleteConsumableTarget != null) {
+        ConfirmDeleteDialog(
+            title = s.delete,
+            message = "${s.confirmDelete} (${deleteConsumableTarget.name})",
+            confirmLabel = s.delete,
+            cancelLabel = s.cancel,
+            onConfirm = {
+                deleteConsumableId = null
+                vm.deleteConsumable(
+                    deleteConsumableTarget,
+                    onDone = {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${deleteConsumableTarget.name} — ${s.delete}")
+                        }
+                    },
+                    onError = {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { deleteConsumableId = null }
+        )
     }
     if (showAddPayment) {
         PaymentFormSheet(
             state = state, defaultSiteId = siteId,
             onSave = { p ->
-                vm.savePayment(p)
-                showAddPayment = false
+                vm.savePayment(
+                    p,
+                    onDone = { showAddPayment = false },
+                    onError = {
+                        showAddPayment = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showAddPayment = false }
         )
     }
-    editPaymentId?.let { pid ->
-        val existing = state.payments.firstOrNull { it.id == pid }
-        if (existing == null) {
-            editPaymentId = null
-        } else {
-            PaymentFormSheet(
-                state = state,
-                defaultSiteId = existing.siteId,
-                defaultWorkerId = existing.workerId,
-                existing = existing,
-                onSave = { updated ->
-                    vm.savePayment(updated)
-                    editPaymentId = null
-                },
-                onDismiss = { editPaymentId = null }
-            )
-        }
+    val editPaymentTarget = editPaymentId?.let { pid -> state.payments.firstOrNull { it.id == pid } }
+    LaunchedEffect(editPaymentId, editPaymentTarget) {
+        if (editPaymentId != null && editPaymentTarget == null) editPaymentId = null
     }
-    duplicatePaymentId?.let { pid ->
-        val src = state.payments.firstOrNull { it.id == pid }
-        if (src == null) {
-            duplicatePaymentId = null
-        } else {
-            PaymentFormSheet(
-                state = state,
-                defaultSiteId = src.siteId,
-                defaultWorkerId = src.workerId,
-                duplicateFrom = src,
-                onSave = { copy ->
-                    vm.savePayment(copy)
-                    duplicatePaymentId = null
-                },
-                onDismiss = { duplicatePaymentId = null }
-            )
-        }
+    if (editPaymentTarget != null) {
+        PaymentFormSheet(
+            state = state,
+            defaultSiteId = editPaymentTarget.siteId,
+            defaultWorkerId = editPaymentTarget.workerId,
+            existing = editPaymentTarget,
+            onSave = { updated ->
+                vm.savePayment(
+                    updated,
+                    onDone = { editPaymentId = null },
+                    onError = {
+                        editPaymentId = null
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { editPaymentId = null }
+        )
+    }
+    val duplicatePaymentTarget = duplicatePaymentId?.let { pid -> state.payments.firstOrNull { it.id == pid } }
+    LaunchedEffect(duplicatePaymentId, duplicatePaymentTarget) {
+        if (duplicatePaymentId != null && duplicatePaymentTarget == null) duplicatePaymentId = null
+    }
+    if (duplicatePaymentTarget != null) {
+        PaymentFormSheet(
+            state = state,
+            defaultSiteId = duplicatePaymentTarget.siteId,
+            defaultWorkerId = duplicatePaymentTarget.workerId,
+            duplicateFrom = duplicatePaymentTarget,
+            onSave = { copy ->
+                vm.savePayment(
+                    copy,
+                    onDone = { duplicatePaymentId = null },
+                    onError = {
+                        duplicatePaymentId = null
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
+            onDismiss = { duplicatePaymentId = null }
+        )
     }
     if (showEditSite) {
         SiteFormSheet(
             existing = site,
             onSave = { updated ->
-                vm.saveSite(updated)
-                showEditSite = false
+                vm.saveSite(
+                    updated,
+                    onDone = { showEditSite = false },
+                    onError = {
+                        showEditSite = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showEditSite = false }
         )
     }
     if (showDeleteSite) {
         val hasHistory = state.siteHasHistory(site.id)
-        ConfirmDeleteDialog(
-            title = s.delete,
-            message = if (hasHistory) s.cantDeleteSiteHasHistory else s.confirmDeleteSiteWarn,
-            confirmLabel = s.delete,
-            cancelLabel = s.cancel,
-            onConfirm = {
-                showDeleteSite = false
-                if (hasHistory) {
-                    scope.launch { snackbarHostState.showSnackbar(s.cantDeleteSiteHasHistory) }
-                    return@ConfirmDeleteDialog
+        if (hasHistory) {
+            AlertDialog(
+                onDismissRequest = { showDeleteSite = false },
+                containerColor = KarkhanaColors.CardWhite,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text(site.name, fontWeight = FontWeight.SemiBold, color = KarkhanaColors.Slate900) },
+                text = { Text(s.cantDeleteSiteHasHistory, color = KarkhanaColors.Slate700) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showDeleteSite = false
+                            vm.setSiteArchived(
+                                site = site,
+                                archived = true,
+                                onDone = {
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(s.siteArchivedMsg)
+                                    }
+                                },
+                                onError = {
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(s.actionFailed)
+                                    }
+                                }
+                            )
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KarkhanaColors.Lime,
+                            contentColor = KarkhanaColors.OnLime
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(s.archiveSite, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showDeleteSite = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(s.close) }
                 }
-                deleting = true
-                vm.deleteSite(
-                    site,
-                    onError = {
-                        deleting = false
-                        scope.launch { snackbarHostState.showSnackbar(s.cantDeleteSiteHasHistory) }
-                    },
-                    onDone = { onBack() }
-                )
-            },
-            onDismiss = { showDeleteSite = false }
-        )
+            )
+        } else {
+            ConfirmDeleteDialog(
+                title = s.delete,
+                message = s.confirmDeleteSiteWarn,
+                confirmLabel = s.delete,
+                cancelLabel = s.cancel,
+                onConfirm = {
+                    showDeleteSite = false
+                    deleting = true
+                    vm.deleteSite(
+                        site,
+                        onError = {
+                            deleting = false
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(s.cantDeleteSiteHasHistory)
+                            }
+                        },
+                        onDone = { onBack() }
+                    )
+                },
+                onDismiss = { showDeleteSite = false }
+            )
+        }
     }
     if (showAddSitePhoto) {
-        var newPhotoPath by remember { mutableStateOf<String?>(null) }
-        var caption by remember { mutableStateOf("") }
+        var newPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+        var caption by rememberSaveable { mutableStateOf("") }
         var savingPhoto by remember { mutableStateOf(false) }
         KarkhanaSheet(
             title = s.addWorkPhoto,
@@ -1391,7 +1722,10 @@ fun SiteDetailScreen(
                         caption = caption,
                         onError = {
                             savingPhoto = false
-                            scope.launch { snackbarHostState.showSnackbar(s.actionFailed) }
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(s.actionFailed)
+                            }
                         },
                         onDone = { showAddSitePhoto = false }
                     )
@@ -1403,62 +1737,91 @@ fun SiteDetailScreen(
             }
         }
     }
-    viewingSitePhotoId?.let { pid ->
-        val idx = sitePhotos.indexOfFirst { it.id == pid }
-        if (idx < 0) {
-            viewingSitePhotoId = null
-        } else {
-            val lightboxItems = remember(sitePhotos, state.pinnedPhotoIds, s) {
-                sitePhotos.map {
-                    LightboxPhotoItem(
-                        id = it.id,
-                        path = it.photoPath,
-                        title = it.caption.ifBlank { s.workPhotos },
-                        subtitle = DateUtil.formatDateTime(it.takenAt),
-                        pinned = state.isPhotoPinned(it.id)
+    val viewingPhotoIdx = viewingSitePhotoId?.let { pid -> sitePhotos.indexOfFirst { it.id == pid } } ?: -1
+    LaunchedEffect(viewingSitePhotoId, viewingPhotoIdx) {
+        if (viewingSitePhotoId != null && viewingPhotoIdx < 0) viewingSitePhotoId = null
+    }
+    if (viewingSitePhotoId != null && viewingPhotoIdx >= 0) {
+        val lightboxItems = remember(sitePhotos, state.pinnedPhotoIds, s) {
+            sitePhotos.map {
+                LightboxPhotoItem(
+                    id = it.id,
+                    path = it.photoPath,
+                    title = it.caption.ifBlank { s.workPhotos },
+                    subtitle = DateUtil.formatDateTime(it.takenAt),
+                    pinned = state.isPhotoPinned(it.id)
+                )
+            }
+        }
+        PhotoLightboxDialog(
+            items = lightboxItems,
+            initialIndex = viewingPhotoIdx,
+            onTogglePin = { item -> vm.togglePinPhoto(item.id) },
+            onDelete = { item ->
+                val target = sitePhotos.firstOrNull { it.id == item.id }
+                if (target != null) {
+                    viewingSitePhotoId = null
+                    vm.deleteSitePhoto(
+                        target,
+                        onDone = {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val res = snackbarHostState.showSnackbar(
+                                    message = s.movedToBin,
+                                    actionLabel = s.undo,
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    val binItem = vm.uiState.value.recycleBinItems
+                                        .firstOrNull { it.id.startsWith("photo_${target.id}_") }
+                                    if (binItem != null) {
+                                        vm.restoreRecycleItem(
+                                            binItem,
+                                            onError = {
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(s.actionFailed)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        onError = {
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(s.actionFailed)
+                            }
+                        }
                     )
                 }
-            }
-            PhotoLightboxDialog(
-                items = lightboxItems,
-                initialIndex = idx,
-                onTogglePin = { item -> vm.togglePinPhoto(item.id) },
-                onDelete = { item ->
-                    val target = sitePhotos.firstOrNull { it.id == item.id }
-                    if (target != null) {
-                        viewingSitePhotoId = null
-                        vm.deleteSitePhoto(
-                            target,
-                            onDone = { scope.launch { snackbarHostState.showSnackbar(s.movedToBin) } },
-                            onError = { scope.launch { snackbarHostState.showSnackbar(s.actionFailed) } }
-                        )
-                    }
-                },
-                onDismiss = { viewingSitePhotoId = null }
-            )
+            },
+            onDismiss = { viewingSitePhotoId = null }
+        )
+    }
+    val viewingBillIdx = viewingBillPaymentId?.let { bid -> siteBillPayments.indexOfFirst { it.id == bid } } ?: -1
+    LaunchedEffect(viewingBillPaymentId, viewingBillIdx, siteBillPayments) {
+        if (viewingBillPaymentId != null && (siteBillPayments.isEmpty() || viewingBillIdx < 0)) {
+            viewingBillPaymentId = null
         }
     }
-    viewingBillIndex?.let { bIdx ->
-        val bills = sitePayments.filter { !it.receiptPhotoPath.isNullOrBlank() }
-        if (bills.isEmpty()) {
-            viewingBillIndex = null
-        } else {
-            val lightboxBills = remember(bills, s) {
-                bills.map { p ->
-                    LightboxPhotoItem(
-                        id = p.id,
-                        path = p.receiptPhotoPath.orEmpty(),
-                        title = "${paymentCategoryLabel(p.category, s)} • ${MoneyUtil.formatPaise(p.amountPaise)}",
-                        subtitle = listOf(p.partyName, p.date, p.refNote).filter { it.isNotBlank() }.joinToString(" • ")
-                    )
-                }
+    if (viewingBillPaymentId != null && viewingBillIdx >= 0) {
+        val lightboxBills = remember(siteBillPayments, s) {
+            siteBillPayments.map { p ->
+                LightboxPhotoItem(
+                    id = p.id,
+                    path = p.receiptPhotoPath.orEmpty(),
+                    title = "${paymentCategoryLabel(p.category, s)} • ${MoneyUtil.formatPaise(p.amountPaise)}",
+                    subtitle = listOf(p.partyName, p.date, p.refNote).filter { it.isNotBlank() }.joinToString(" • ")
+                )
             }
-            PhotoLightboxDialog(
-                items = lightboxBills,
-                initialIndex = bIdx.coerceIn(0, lightboxBills.lastIndex),
-                onDismiss = { viewingBillIndex = null }
-            )
         }
+        PhotoLightboxDialog(
+            items = lightboxBills,
+            initialIndex = viewingBillIdx.coerceIn(0, lightboxBills.lastIndex),
+            onDismiss = { viewingBillPaymentId = null }
+        )
     }
 }
 
@@ -1466,19 +1829,19 @@ fun SiteDetailScreen(
 private fun AttPill(
     label: String,
     selected: Boolean,
-    fg: Color,
-    bg: Color,
+    activeBg: Color,
+    activeFg: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val animBg by animateColorAsState(
-        targetValue = if (selected) fg else KarkhanaColors.SubtleBg,
+        targetValue = if (selected) activeBg else KarkhanaColors.SubtleBg,
         animationSpec = Motion.quickTween(),
         label = "attPillBg"
     )
     val animBorder by animateColorAsState(
-        targetValue = if (selected) fg else KarkhanaColors.Slate200,
+        targetValue = if (selected) activeBg else KarkhanaColors.Slate200,
         animationSpec = Motion.quickTween(),
         label = "attPillBorder"
     )
@@ -1488,15 +1851,13 @@ private fun AttPill(
         label = "attPillScale"
     )
     val animTextColor by animateColorAsState(
-        targetValue = if (selected) {
-            if (fg == KarkhanaColors.Lime || KarkhanaColors.palette.isDark) Color(0xFF141414) else Color.White
-        } else KarkhanaColors.Slate700,
+        targetValue = if (selected) activeFg else KarkhanaColors.Slate700,
         animationSpec = Motion.quickTween(),
         label = "attPillText"
     )
     Box(
         modifier = modifier
-            .heightIn(min = 46.dp)
+            .heightIn(min = 48.dp)
             .graphicsLayer {
                 scaleX = animScale
                 scaleY = animScale
@@ -1535,9 +1896,7 @@ private fun FinRow(label: String, value: String, valueColor: Color, bold: Boolea
         Text(
             label,
             style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(8.dp))
         TabularMoneyText(
@@ -1574,6 +1933,7 @@ fun PaymentListCard(
     val amountColor = if (isIn) KarkhanaColors.Green700 else KarkhanaColors.Red700
     var confirmDelete by remember { mutableStateOf(false) }
     var showPayMenu by remember { mutableStateOf(false) }
+    var viewReceipt by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         KarkhanaCard(
@@ -1581,94 +1941,137 @@ fun PaymentListCard(
             onLongClick = { showPayMenu = true },
             contentPadding = 12.dp
         ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isIn) KarkhanaColors.Green100 else KarkhanaColors.Red100),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    if (isIn) AppIcons.ArrowDownLeft else AppIcons.ArrowUpRight,
-                    null,
-                    tint = amountColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(paymentCategoryLabel(p.category, s), style = MaterialTheme.typography.titleSmall)
-                val who = listOf(p.partyName, p.partyNumber).filter { it.isNotBlank() }.joinToString(" • ")
-                if (who.isNotBlank()) {
-                    Text(who, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp))
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isIn) KarkhanaColors.Green100 else KarkhanaColors.Red100),
+                    contentAlignment = Alignment.Center
                 ) {
-                    StatusPill(paymentModeLabel(p.mode, s), KarkhanaColors.Slate900, KarkhanaColors.Gray100)
-                    StatusPill(p.paidByTag, KarkhanaColors.Amber700, KarkhanaColors.Amber50)
-                    if (showSiteBadge) {
-                        StatusPill(
-                            label = state.siteName(p.siteId, s),
-                            textColor = KarkhanaColors.Blue700,
-                            bgColor = KarkhanaColors.Blue100,
-                            icon = AppIcons.Site,
-                            modifier = if (onOpenSite != null) Modifier.clickable { onOpenSite(p.siteId) } else Modifier
-                        )
-                    }
-                    val linkedWorker = p.workerId?.let { wid -> state.workers.firstOrNull { it.id == wid } }
-                    if (linkedWorker != null && onOpenWorker != null) {
-                        StatusPill(
-                            label = linkedWorker.name,
-                            textColor = KarkhanaColors.Blue700,
-                            bgColor = KarkhanaColors.Blue100,
-                            icon = AppIcons.Person,
-                            modifier = Modifier.clickable { onOpenWorker(linkedWorker.id) }
-                        )
-                    }
-                    Text(
-                        DateUtil.formatShort(p.date),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = KarkhanaColors.Slate600,
-                        modifier = Modifier.align(Alignment.CenterVertically)
+                    Icon(
+                        if (isIn) AppIcons.ArrowDownLeft else AppIcons.ArrowUpRight,
+                        contentDescription = if (isIn) s.paymentReceived else s.paidLabel,
+                        tint = amountColor,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                if (p.refNote.isNotBlank()) {
-                    Text(p.refNote, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = KarkhanaColors.Slate600)
-                }
-                if (p.receiptPhotoPath != null) {
-                    Spacer(Modifier.height(4.dp))
-                    LocalPhotoImage(
-                        photoPath = p.receiptPhotoPath,
-                        fallbackIcon = AppIcons.Gallery,
-                        modifier = Modifier.size(60.dp),
-                        contentDescription = s.receiptPhoto
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                TabularMoneyText(
-                    (if (isIn) "+" else "-") + MoneyUtil.formatPaise(p.amountPaise),
-                    color = amountColor,
-                    fontSizeSp = 15
-                )
-                Row {
-                    if (onEdit != null) {
-                        IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-                            Icon(AppIcons.Edit, s.editPayment, tint = KarkhanaColors.Slate600, modifier = Modifier.size(18.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(paymentCategoryLabel(p.category, s), style = MaterialTheme.typography.titleSmall)
+                            val who = listOf(p.partyName, p.partyNumber).filter { it.isNotBlank() }.joinToString(" • ")
+                            if (who.isNotBlank()) {
+                                Text(who, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp))
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            TabularMoneyText(
+                                (if (isIn) "+" else "-") + MoneyUtil.formatPaise(p.amountPaise),
+                                color = amountColor,
+                                fontSizeSp = 15
+                            )
+                            IconButton(
+                                onClick = { showPayMenu = true },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                val dotColor = KarkhanaColors.Slate600
+                                Canvas(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .semantics { contentDescription = "${s.editPayment} / ${s.delete}" }
+                                ) {
+                                    val cx = size.width / 2f
+                                    val r = 1.9.dp.toPx()
+                                    drawCircle(dotColor, radius = r, center = Offset(cx, size.height * 0.22f))
+                                    drawCircle(dotColor, radius = r, center = Offset(cx, size.height * 0.50f))
+                                    drawCircle(dotColor, radius = r, center = Offset(cx, size.height * 0.78f))
+                                }
+                            }
                         }
                     }
-                    IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Slate500, modifier = Modifier.size(18.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StatusPill(paymentModeLabel(p.mode, s), KarkhanaColors.Slate900, KarkhanaColors.Gray100)
+                        StatusPill(p.paidByTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
+                        if (showSiteBadge) {
+                            val badge = state.siteName(p.siteId, s)
+                            if (onOpenSite != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onOpenSite(p.siteId) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    StatusPill(
+                                        label = badge,
+                                        textColor = KarkhanaColors.Blue700,
+                                        bgColor = KarkhanaColors.Blue100,
+                                        icon = AppIcons.Site
+                                    )
+                                }
+                            } else {
+                                StatusPill(
+                                    label = badge,
+                                    textColor = KarkhanaColors.Blue700,
+                                    bgColor = KarkhanaColors.Blue100,
+                                    icon = AppIcons.Site
+                                )
+                            }
+                        }
+                        val linkedWorker = p.workerId?.let { wid -> state.workers.firstOrNull { it.id == wid } }
+                        if (linkedWorker != null && onOpenWorker != null) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onOpenWorker(linkedWorker.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                StatusPill(
+                                    label = linkedWorker.name,
+                                    textColor = KarkhanaColors.Blue700,
+                                    bgColor = KarkhanaColors.Blue100,
+                                    icon = AppIcons.Person
+                                )
+                            }
+                        }
+                        Text(
+                            DateUtil.formatShort(p.date),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KarkhanaColors.Slate600,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                    }
+                    if (p.refNote.isNotBlank()) {
+                        Text(p.refNote, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), color = KarkhanaColors.Slate600)
+                    }
+                    if (p.receiptPhotoPath != null) {
+                        Spacer(Modifier.height(4.dp))
+                        LocalPhotoImage(
+                            photoPath = p.receiptPhotoPath,
+                            fallbackIcon = AppIcons.Gallery,
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { viewReceipt = true },
+                            contentDescription = s.receiptPhoto
+                        )
                     }
                 }
             }
-        }
         }
         DropdownMenu(
             expanded = showPayMenu,
@@ -1690,11 +2093,26 @@ fun PaymentListCard(
                 )
             }
             DropdownMenuItem(
-                text = { Text(s.delete, color = KarkhanaColors.Red700) },
+                text = { Text("${s.delete} (${MoneyUtil.formatPaise(p.amountPaise)})", color = KarkhanaColors.Red700) },
                 leadingIcon = { Icon(AppIcons.Delete, null, tint = KarkhanaColors.Red700, modifier = Modifier.size(18.dp)) },
                 onClick = { showPayMenu = false; confirmDelete = true }
             )
         }
+    }
+
+    if (viewReceipt && !p.receiptPhotoPath.isNullOrBlank()) {
+        PhotoLightboxDialog(
+            items = listOf(
+                LightboxPhotoItem(
+                    id = p.id,
+                    path = p.receiptPhotoPath,
+                    title = "${paymentCategoryLabel(p.category, s)} • ${MoneyUtil.formatPaise(p.amountPaise)}",
+                    subtitle = listOf(p.partyName, p.date, p.refNote).filter { it.isNotBlank() }.joinToString(" • ")
+                )
+            ),
+            initialIndex = 0,
+            onDismiss = { viewReceipt = false }
+        )
     }
 
     if (confirmDelete) {

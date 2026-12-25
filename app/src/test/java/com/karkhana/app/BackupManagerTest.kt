@@ -208,6 +208,52 @@ class BackupManagerTest {
         assertFalse("BackupManager never validates manifest version field!", result)
     }
 
+    @Test
+    fun backupRoundTripsPrefsJsonAndLegacyBackupClearsIdBoundPrefs() = runBlocking {
+        val prefs = com.karkhana.app.data.prefs.AppPrefs(context)
+        context.getSharedPreferences("karkhana_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        prefs.setLang(com.karkhana.app.ui.strings.AppLang.HI)
+        prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.SUNLIGHT)
+        prefs.addRoleTag("Fabricator")
+        prefs.togglePinnedSite(7L)
+        prefs.setSiteOrderIds(listOf(7L, 3L))
+        prefs.togglePinnedPhoto(4L)
+        prefs.setTempWorker(8L, true)
+
+        val db = KarkhanaDatabase.get(context)
+        val zipWithPrefs = BackupManager.exportBackupZip(context, db)
+        ZipFile(zipWithPrefs).use { zf ->
+            assertTrue("Backup ZIP should contain prefs.json", zf.getEntry("prefs.json") != null)
+        }
+
+        // Wipe prefs, restore ZIP with prefs.json
+        context.getSharedPreferences("karkhana_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        assertTrue(BackupManager.restoreFromZipUri(context, Uri.fromFile(zipWithPrefs)))
+        assertEquals(com.karkhana.app.ui.strings.AppLang.HI, prefs.getLang())
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.SUNLIGHT, prefs.getThemeMode())
+        assertTrue(prefs.getRoleTags().contains("Fabricator"))
+        assertEquals(setOf(7L), prefs.getPinnedSiteIds())
+        assertEquals(setOf(8L), prefs.getTempWorkerIds())
+
+        // Build legacy v1 ZIP without prefs.json and verify ID-bound prefs get cleared
+        val legacyEntries = mutableMapOf<String, ByteArray>()
+        ZipFile(zipWithPrefs).use { zf ->
+            zf.entries().toList().forEach { e ->
+                if (e.name != "prefs.json") {
+                    legacyEntries[e.name] = zf.getInputStream(e).readBytes()
+                }
+            }
+        }
+        val legacyZip = createZip("legacy_no_prefs.zip", legacyEntries)
+        assertTrue(BackupManager.restoreFromZipUri(context, Uri.fromFile(legacyZip)))
+        assertEquals(com.karkhana.app.ui.strings.AppLang.HI, prefs.getLang())
+        assertTrue(prefs.getPinnedSiteIds().isEmpty())
+        assertTrue(prefs.getSiteOrderIds().isEmpty())
+        assertTrue(prefs.getPinnedPhotoIds().isEmpty())
+        assertTrue(prefs.getTempWorkerIds().isEmpty())
+        assertTrue(prefs.getRecycleBin().isEmpty())
+    }
+
     private fun createZip(name: String, entries: Map<String, ByteArray>): File {
         val f = File(context.cacheDir, name)
         ZipOutputStream(FileOutputStream(f)).use { zos ->

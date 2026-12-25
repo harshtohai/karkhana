@@ -46,6 +46,14 @@ data class KarkhanaPalette(
     val heroSubText: Color,
     val heroBorder: Color,
     val heroCellBg: Color,
+    val heroPositive: Color,
+    val heroNegative: Color,
+    val heroWarning: Color,
+    val heroFutureCellBg: Color,
+    val heroFutureText: Color,
+    val heroDisabledIcon: Color,
+    val brandTileBg: Color,
+    val brandTileBorder: Color,
     val lime: Color,
     val onLime: Color,
     val limeSoft: Color,
@@ -61,10 +69,10 @@ private val LightPalette = KarkhanaPalette(
     isDark = false,
     topBarBg = Color(0xFFF1F1F1),
     topBarChip = Color(0xFFFFFFFF),
-    topBarSubtitle = Color(0xFF7A7A7A),
+    topBarSubtitle = Color(0xFF595959),
     primaryText = Color(0xFF141414),
     secondaryText = Color(0xFF525252),
-    mutedText = Color(0xFF7A7A7A),
+    mutedText = Color(0xFF595959),
     borderStrong = Color(0xFFD1D1D1),
     borderSubtle = Color(0xFFE6E6E6),
     surfaceBg = Color(0xFFF1F1F1),
@@ -87,6 +95,14 @@ private val LightPalette = KarkhanaPalette(
     heroSubText = Color(0xFF9A9A9A),
     heroBorder = Color(0xFF191919),
     heroCellBg = Color(0xFF2A2A2A),
+    heroPositive = Color(0xFF4ADE80),
+    heroNegative = Color(0xFFFF6E50),
+    heroWarning = Color(0xFFFCD34D),
+    heroFutureCellBg = Color(0xFF141414),
+    heroFutureText = Color(0xFF737373),
+    heroDisabledIcon = Color(0xFF666666),
+    brandTileBg = Color(0xFF111111),
+    brandTileBorder = Color(0xFF111111),
     lime = Color(0xFFC6F432),
     onLime = Color(0xFF141414),
     limeSoft = Color(0xFFF2FCD0),
@@ -102,10 +118,10 @@ private val DarkPalette = KarkhanaPalette(
     isDark = true,
     topBarBg = Color(0xFF0E0E0E),
     topBarChip = Color(0xFF1F1F1F),
-    topBarSubtitle = Color(0xFF8C8C8C),
+    topBarSubtitle = Color(0xFF949494),
     primaryText = Color(0xFFF5F5F5),
     secondaryText = Color(0xFFB5B5B5),
-    mutedText = Color(0xFF808080),
+    mutedText = Color(0xFF949494),
     borderStrong = Color(0xFF3F3F3F),
     borderSubtle = Color(0xFF2B2B2B),
     surfaceBg = Color(0xFF0E0E0E),
@@ -125,9 +141,17 @@ private val DarkPalette = KarkhanaPalette(
     grayBg = Color(0xFF262626),
     heroBg = Color(0xFF232323),
     heroText = Color(0xFFF5F5F5),
-    heroSubText = Color(0xFF9A9A9A),
+    heroSubText = Color(0xFFA3A3A3),
     heroBorder = Color(0xFF2E2E2E),
     heroCellBg = Color(0xFF2E2E2E),
+    heroPositive = Color(0xFF4ADE80),
+    heroNegative = Color(0xFFFF6E50),
+    heroWarning = Color(0xFFFCD34D),
+    heroFutureCellBg = Color(0xFF1A1A1A),
+    heroFutureText = Color(0xFF7A7A7A),
+    heroDisabledIcon = Color(0xFF737373),
+    brandTileBg = Color(0xFF1B1B1B),
+    brandTileBorder = Color(0xFF333333),
     lime = Color(0xFFC6F432),
     onLime = Color(0xFF141414),
     limeSoft = Color(0xFF2A3310),
@@ -168,7 +192,15 @@ private val SunlightPalette = KarkhanaPalette(
     heroText = Color(0xFFFFFFFF),
     heroSubText = Color(0xFFD4D4D4),
     heroBorder = Color(0xFF000000),
-    heroCellBg = Color(0xFF1F1F1F),
+    heroCellBg = Color(0xFF262626),
+    heroPositive = Color(0xFF86EFAC),
+    heroNegative = Color(0xFFFF8A70),
+    heroWarning = Color(0xFFFDE68A),
+    heroFutureCellBg = Color(0xFF0D0D0D),
+    heroFutureText = Color(0xFF8C8C8C),
+    heroDisabledIcon = Color(0xFF808080),
+    brandTileBg = Color(0xFF000000),
+    brandTileBorder = Color(0xFF000000),
     lime = Color(0xFFC6F432),
     onLime = Color(0xFF000000),
     limeSoft = Color(0xFFE8FA9E),
@@ -222,6 +254,14 @@ object KarkhanaColors {
     val HeroSubText: Color @Composable @ReadOnlyComposable get() = palette.heroSubText
     val HeroBorder: Color @Composable @ReadOnlyComposable get() = palette.heroBorder
     val HeroCellBg: Color @Composable @ReadOnlyComposable get() = palette.heroCellBg
+    val HeroPositive: Color @Composable @ReadOnlyComposable get() = palette.heroPositive
+    val HeroNegative: Color @Composable @ReadOnlyComposable get() = palette.heroNegative
+    val HeroWarning: Color @Composable @ReadOnlyComposable get() = palette.heroWarning
+    val HeroFutureCellBg: Color @Composable @ReadOnlyComposable get() = palette.heroFutureCellBg
+    val HeroFutureText: Color @Composable @ReadOnlyComposable get() = palette.heroFutureText
+    val HeroDisabledIcon: Color @Composable @ReadOnlyComposable get() = palette.heroDisabledIcon
+    val BrandTileBg: Color @Composable @ReadOnlyComposable get() = palette.brandTileBg
+    val BrandTileBorder: Color @Composable @ReadOnlyComposable get() = palette.brandTileBorder
 
     val Lime: Color @Composable @ReadOnlyComposable get() = palette.lime
     val OnLime: Color @Composable @ReadOnlyComposable get() = palette.onLime
@@ -235,8 +275,8 @@ object KarkhanaColors {
 }
 
 private val KarkhanaLightColorScheme = lightColorScheme(
-    primary = LightPalette.lime,
-    onPrimary = LightPalette.onLime,
+    primary = LightPalette.limeText,
+    onPrimary = Color.White,
     primaryContainer = LightPalette.limeSoft,
     onPrimaryContainer = LightPalette.primaryText,
     secondary = LightPalette.primaryText,
@@ -348,8 +388,8 @@ private fun buildTypography(p: KarkhanaPalette) = Typography(
 )
 
 private val KarkhanaSunlightColorScheme = lightColorScheme(
-    primary = SunlightPalette.lime,
-    onPrimary = SunlightPalette.onLime,
+    primary = SunlightPalette.primaryText,
+    onPrimary = Color.White,
     primaryContainer = SunlightPalette.limeSoft,
     onPrimaryContainer = SunlightPalette.primaryText,
     secondary = SunlightPalette.primaryText,

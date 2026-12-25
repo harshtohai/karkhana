@@ -9,17 +9,20 @@
 
 ## Download
 
-- **Direct APK Download (`v2.2.0`, ~1.64 MB):** [karkhana-v2.2.0.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.0/karkhana-v2.2.0.apk)
+- **Direct APK Download (`v2.2.1`):** [karkhana-v2.2.1.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.1/karkhana-v2.2.1.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `4688a83b2614be8c1df15d4ad38236b4f412cd7ee88066c291ab8bd12be0a64b`
-- **Signing note:** `v2.2.0` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from an older debug-signed APK requires exporting a `.zip` backup in **Settings**, uninstalling once, and installing the release-signed APK.
+- **SHA-256:** *(pending CI release build)*
+- **Signing note:** `v2.2.1` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from `v2.2.0` (release-signed) installs cleanly in place; from an older debug-signed APK, export a `.zip` backup in **Settings**, uninstall once, and install.
 
 ---
 
 ## Features
 
+- **Reliability, Crash Fixes, A11y & Polish (`v2.2.1`)**
+  - **Runtime & Data Integrity:** fixed `MIGRATION_1_2` v1→v2 upgrade mismatch, added legacy PNG launcher icons (`mdpi–xxxhdpi`) + distinct shortcut vectors for API 24–25, bundled allowlisted `prefs.json` in `.zip` backups with restore locking & `BackHandler`, fixed Recycle Bin photo GC / `takenAt` / FK checks, fixed `holdRepeat` coroutine leak, added `PhotoLightbox` pager/zoom disambiguation & `getOrNull` bounds guard, branched `WORKER_BONUS`/`WORKER_DEDUCTION` cleanly in PDF/PNG slips, and added `runSuspendCatching` (`CancellationException`-safe).
+  - **UI, A11y & UX:** fixed Light/Sunlight `primary` (`#4D6B00` / `#000000`) & `mutedText` contrast, `ConfirmDeleteDialog` & `ABSENT` calendar contrast, `>=48.dp` touch targets & `>=12.sp` Devanagari floor, TalkBack semantics (`Role.Tab`, `Role.Switch`, `Role.Checkbox`, `heading()`, `Eye`/`EyeOff` privacy toggle, calendar day descriptions), sticky Save footers, `MoreVert` menu on `PaymentListCard`, `Empty Bin`/rate delete confirms, warm `onNewIntent` shortcuts, dark-mode logo border, and cold-start theme flash fix.
 - **Gestures, Quick Menus & Lightbox (`v2.2.0`)**
   - **Long-press quick menus** on **Site cards** (jump to Workers/Machines/Hisab/Photos, Pin/Unpin, Move Up/Down, Archive/Restore), **Payment rows** (Duplicate for Today / Edit / Delete to Recycle Bin), and **Machine cards** (Move / 4 states / Mark Broken).
   - **Pin top sites & custom ordering**, **double-tap `₹` profit card** privacy mask (Overall & Site Hisab), **horizontal day scrubber** with haptic ticks on Attendance, **hold `−` / `+` auto-repeat** on consumable steppers, scroll-morphing **Add pill FAB**, and **pinch-to-zoom (`1x–4x`) & swipe `PhotoLightbox`**.

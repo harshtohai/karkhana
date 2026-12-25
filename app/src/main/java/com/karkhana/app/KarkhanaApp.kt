@@ -22,10 +22,10 @@ class KarkhanaApp : Application() {
 
     val repository: KarkhanaRepository
         get() {
-            val currentDb = database
             val existing = cachedRepo
-            if (existing != null && cachedDb === currentDb) return existing
-            return synchronized(this) {
+            val currentDb = cachedDb
+            if (existing != null && currentDb != null && currentDb === database) return existing
+            return synchronized(KarkhanaDatabase.dbLock) {
                 val dbNow = database
                 val repoNow = cachedRepo
                 if (repoNow != null && cachedDb === dbNow) {
@@ -38,6 +38,13 @@ class KarkhanaApp : Application() {
                 }
             }
         }
+
+    fun resetRepositoryCache() {
+        synchronized(KarkhanaDatabase.dbLock) {
+            cachedRepo = null
+            cachedDb = null
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

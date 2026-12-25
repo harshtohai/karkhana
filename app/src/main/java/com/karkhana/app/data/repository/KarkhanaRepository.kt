@@ -150,7 +150,7 @@ class KarkhanaRepository(
                 isGodown = true
             )
         )
-        return db.siteDao().getById(id)!!
+        return db.siteDao().getById(id) ?: throw IllegalStateException("Godown creation failed")
     }
 
     // --- Workers & Effective-Dated Wage History ---
@@ -600,14 +600,99 @@ class KarkhanaRepository(
         if (deletePhotoFile) PhotoStore.deletePhoto(context, payment.receiptPhotoPath)
     }
 
+    suspend fun hasSite(siteId: Long): Boolean = db.siteDao().getById(siteId) != null
+
+    suspend fun hasWorker(workerId: Long): Boolean = db.workerDao().getById(workerId) != null
+
+    suspend fun isPhotoPathReferenced(photoPath: String): Boolean {
+        if (photoPath.isBlank()) return false
+        val sqlDb = db.openHelper.readableDatabase
+        val checks = listOf(
+            "SELECT 1 FROM sites WHERE photoPath = ? LIMIT 1",
+            "SELECT 1 FROM workers WHERE photoPath = ? LIMIT 1",
+            "SELECT 1 FROM machines WHERE photoPath = ? LIMIT 1",
+            "SELECT 1 FROM machine_transfers WHERE photoPath = ? LIMIT 1",
+            "SELECT 1 FROM payments WHERE receiptPhotoPath = ? LIMIT 1",
+            "SELECT 1 FROM site_photos WHERE photoPath = ? LIMIT 1"
+        )
+        for (sql in checks) {
+            sqlDb.query(sql, arrayOf<Any>(photoPath)).use { c ->
+                if (c.moveToFirst()) return true
+            }
+        }
+        return false
+    }
+
+    /** Atomically creates a temp/badli worker, marks PRESENT today, and optionally logs cash payout. */
+    suspend fun addQuickTempWorkerRecord(
+        siteId: Long,
+        name: String,
+        dailyWagePaise: Long,
+        paidCashToday: Boolean,
+        paidByTag: String,
+        payoutNote: String,
+        date: String = DateUtil.todayIso()
+    ): Long = db.withTransaction {
+        require(name.isNotBlank() && dailyWagePaise > 0L) { "Invalid temp worker input" }
+        require(db.siteDao().getById(siteId) != null) { "Target site not found" }
+        requireNotFutureDate(date)
+        val workerId = db.workerDao().insert(
+            WorkerEntity(
+                name = name.trim(),
+                phone = "",
+                roleTag = "Helper",
+                photoPath = null,
+                currentSiteId = siteId
+            )
+        )
+        db.wageRateDao().insert(
+            WageRateEntity(
+                workerId = workerId,
+                dailyRatePaise = dailyWagePaise,
+                effectiveFrom = date
+            )
+        )
+        db.attendanceDao().upsert(
+            AttendanceEntity(
+                workerId = workerId,
+                siteId = siteId,
+                date = date,
+                status = AttendanceStatus.PRESENT,
+                rateSnapshotPaise = dailyWagePaise,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        if (paidCashToday) {
+            db.paymentDao().insert(
+                PaymentEntity(
+                    siteId = siteId,
+                    workerId = workerId,
+                    direction = PaymentDirection.OUT,
+                    category = PaymentCategory.WAGE_SETTLEMENT,
+                    amountPaise = dailyWagePaise,
+                    mode = PaymentMode.CASH,
+                    partyName = name.trim(),
+                    paidByTag = paidByTag.trim().ifEmpty { "Self" },
+                    refNote = payoutNote.trim(),
+                    date = date
+                )
+            )
+        }
+        workerId
+    }
+
     // --- Site Work Photo Gallery ---
-    suspend fun addSitePhoto(siteId: Long, photoPath: String, caption: String): Long {
+    suspend fun addSitePhoto(siteId: Long, photoPath: String, caption: String): Long =
+        restoreSitePhoto(siteId, photoPath, caption, System.currentTimeMillis())
+
+    suspend fun restoreSitePhoto(siteId: Long, photoPath: String, caption: String, takenAt: Long): Long {
         if (photoPath.isBlank()) return 0L
         return db.sitePhotoDao().insert(
             SitePhotoEntity(
                 siteId = siteId,
                 photoPath = photoPath,
-                caption = caption.trim()
+                caption = caption.trim(),
+                takenAt = if (takenAt > 0L) takenAt else System.currentTimeMillis()
             )
         )
     }

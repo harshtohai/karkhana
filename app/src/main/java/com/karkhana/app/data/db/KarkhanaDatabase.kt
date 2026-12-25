@@ -48,7 +48,7 @@ abstract class KarkhanaDatabase : RoomDatabase() {
                         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                         `siteId` INTEGER NOT NULL,
                         `photoPath` TEXT NOT NULL,
-                        `caption` TEXT NOT NULL DEFAULT '',
+                        `caption` TEXT NOT NULL,
                         `takenAt` INTEGER NOT NULL,
                         FOREIGN KEY(`siteId`) REFERENCES `sites`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
                     )
@@ -58,11 +58,13 @@ abstract class KarkhanaDatabase : RoomDatabase() {
             }
         }
 
+        val dbLock = Any()
+
         @Volatile
         private var INSTANCE: KarkhanaDatabase? = null
 
         fun get(context: Context): KarkhanaDatabase {
-            return INSTANCE ?: synchronized(this) {
+            return INSTANCE ?: synchronized(dbLock) {
                 INSTANCE ?: build(context.applicationContext).also { INSTANCE = it }
             }
         }
@@ -92,7 +94,7 @@ abstract class KarkhanaDatabase : RoomDatabase() {
         }
 
         fun closeAndReset() {
-            synchronized(this) {
+            synchronized(dbLock) {
                 INSTANCE?.close()
                 INSTANCE = null
             }

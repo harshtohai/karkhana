@@ -86,7 +86,6 @@ object PhotoStore {
                         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = attempt }
                         BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOpts)
                     } catch (_: OutOfMemoryError) {
-                        attempt *= 2
                         null
                     }
                     if (raw == null && attempt <= 32) attempt *= 2
@@ -179,12 +178,6 @@ object PhotoStore {
         resolveFile(context, relativeName)?.delete()
         val prefix = "${relativeName}_"
         memoryCache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { memoryCache.remove(it) }
-    }
-
-    fun clearCameraCache(context: Context) {
-        runCatching {
-            File(context.cacheDir, CAMERA_CACHE_DIR).listFiles()?.forEach { it.delete() }
-        }
     }
 
     fun totalPhotoBytes(context: Context): Long {

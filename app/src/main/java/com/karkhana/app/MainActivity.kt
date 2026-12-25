@@ -1,5 +1,6 @@
 package com.karkhana.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,6 +11,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.karkhana.app.data.prefs.AppThemeMode
@@ -20,8 +24,27 @@ import com.karkhana.app.ui.strings.stringsFor
 import com.karkhana.app.ui.theme.KarkhanaTheme
 
 class MainActivity : ComponentActivity() {
+    var pendingShortcut by mutableStateOf<String?>(null)
+        private set
+
+    var shortcutSeq by mutableIntStateOf(0)
+        private set
+
+    fun consumeShortcut() {
+        pendingShortcut = null
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        val action = intent?.getStringExtra("karkhana_shortcut")?.takeIf { it.isNotBlank() } ?: return
+        pendingShortcut = action
+        shortcutSeq++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            handleShortcutIntent(intent)
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
                 Color.parseColor("#F1F1F1"),
@@ -43,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 AppThemeMode.SUNLIGHT -> false
                 AppThemeMode.SYSTEM -> systemDark
             }
-            val shortcutAction = intent?.getStringExtra("karkhana_shortcut")
+            val shortcutAction = pendingShortcut
 
             LaunchedEffect(isDark, isSunlight) {
                 val bgHex = when {
@@ -78,10 +101,17 @@ class MainActivity : ComponentActivity() {
                         vm = vm,
                         state = state,
                         isDark = isDark,
-                        initialShortcut = shortcutAction
+                        initialShortcut = shortcutAction,
+                        shortcutSeq = shortcutSeq
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
     }
 }

@@ -5,9 +5,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +23,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -32,6 +38,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,88 +60,29 @@ import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.ui.theme.Motion
 import com.karkhana.app.ui.theme.bentoPress
 import com.karkhana.app.util.DateUtil
+import com.karkhana.app.util.MoneyUtil
 import com.karkhana.app.util.PhotoStore
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
 
-/** Strict UI-side validation & picker helpers (independent of DateUtil/MoneyUtil internals). */
+/** Strict UI-side validation & picker helpers delegating to DateUtil and MoneyUtil. */
 object UiValidators {
-    private val isoRegex = Regex("""^\d{4}-\d{2}-\d{2}$""")
-
-    fun isValidIsoDate(raw: String): Boolean {
-        val t = raw.trim()
-        if (!isoRegex.matches(t)) return false
-        val y = t.substring(0, 4).toIntOrNull() ?: return false
-        val m = t.substring(5, 7).toIntOrNull() ?: return false
-        val d = t.substring(8, 10).toIntOrNull() ?: return false
-        if (y !in 1970..2100 || m !in 1..12 || d < 1) return false
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            isLenient = false
-            clear()
-            set(Calendar.YEAR, y)
-            set(Calendar.MONTH, m - 1)
-            set(Calendar.DAY_OF_MONTH, d)
-        }
-        return runCatching {
-            cal.get(Calendar.YEAR) == y &&
-                cal.get(Calendar.MONTH) == m - 1 &&
-                cal.get(Calendar.DAY_OF_MONTH) == d
-        }.getOrDefault(false)
-    }
+    fun isValidIsoDate(raw: String): Boolean = DateUtil.isValidIsoDate(raw)
 
     fun isFutureIsoDate(raw: String): Boolean {
         val t = raw.trim()
-        return isValidIsoDate(t) && t > DateUtil.todayIso()
+        return DateUtil.isValidIsoDate(t) && t > DateUtil.todayIso()
     }
 
-    fun isoToUtcEpochMs(dateIso: String): Long? {
-        if (!isValidIsoDate(dateIso)) return null
-        val t = dateIso.trim()
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            clear()
-            set(
-                t.substring(0, 4).toInt(),
-                t.substring(5, 7).toInt() - 1,
-                t.substring(8, 10).toInt()
-            )
-        }
-        return cal.timeInMillis
-    }
+    fun isoToUtcEpochMs(dateIso: String): Long? =
+        if (DateUtil.isValidIsoDate(dateIso)) DateUtil.toEpochMs(dateIso) else null
 
-    fun utcEpochMsToIso(epochMs: Long): String {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            timeInMillis = epochMs
-        }
-        return String.format(
-            Locale.US,
-            "%04d-%02d-%02d",
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH)
-        )
-    }
+    fun utcEpochMsToIso(epochMs: Long): String = DateUtil.fromEpochMs(epochMs)
 
     /** Strict finite positive amount parser returning paise, or null if invalid/overflowing. */
-    fun parsePositivePaiseStrict(raw: String): Long? {
-        val cleaned = raw.trim()
-            .replace("\u00A0", "")
-            .replace(",", "")
-            .replace("₹", "")
-            .trim()
-        if (cleaned.isEmpty()) return null
-        if (!Regex("""^\d+(\.\d{1,2})?$""").matches(cleaned)) return null
-        val bd = runCatching { BigDecimal(cleaned) }.getOrNull() ?: return null
-        if (bd <= BigDecimal.ZERO) return null
-        val paiseBd = bd.movePointRight(2)
-        // Cap at ₹999 crore (99,900,000,000 paise) to prevent Long overflow in sums
-        if (paiseBd > BigDecimal.valueOf(99_900_000_000L)) return null
-        return runCatching { paiseBd.longValueExact() }.getOrNull()
-    }
+    fun parsePositivePaiseStrict(raw: String): Long? =
+        MoneyUtil.parseRupeesToPaise(raw)?.takeIf { it > 0L }
 
-    /** Strict finite non-negative qty parser; rejects NaN, Infinity, scientific notation, and negative values. */
+    /** Strict finite positive qty parser; rejects NaN, Infinity, scientific notation, and negative values. */
     fun parsePositiveQtyStrict(raw: String): Double? {
         val cleaned = raw.trim()
         if (cleaned.isEmpty()) return null
@@ -226,7 +179,7 @@ fun LocalPhotoImage(
         }
     }
 
-    val shape = if (isCircular) CircleShape else RoundedCornerShape(12.dp)
+    val shape = if (isCircular) CircleShape else RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .clip(shape)
@@ -374,7 +327,7 @@ fun PhotoPickerRow(
                     Box(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(if (prefix == "worker") CircleShape else RoundedCornerShape(12.dp))
+                            .clip(if (prefix == "worker") CircleShape else RoundedCornerShape(16.dp))
                             .background(Color.Black.copy(alpha = 0.45f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -544,6 +497,8 @@ fun KarkhanaCard(
     contentPadding: Dp = 16.dp,
     bgColor: Color = KarkhanaColors.CardWhite,
     borderColor: Color = KarkhanaColors.Slate200,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val animBg by animateColorAsState(bgColor, Motion.quickTween(), label = "cardBg")
@@ -568,7 +523,9 @@ fun KarkhanaCard(
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = androidx.compose.material3.ripple(),
+                    onClickLabel = onClickLabel,
                     onClick = onClick,
+                    onLongClickLabel = onLongClickLabel,
                     onLongClick = {
                         haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                         onLongClick()
@@ -593,14 +550,19 @@ fun KarkhanaCard(
             label = "cardScale"
         )
         Surface(
-            onClick = onClick,
-            interactionSource = interaction,
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                },
+                }
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(
+                    interactionSource = interaction,
+                    indication = androidx.compose.material3.ripple(),
+                    onClickLabel = onClickLabel,
+                    onClick = onClick
+                ),
             shape = RoundedCornerShape(24.dp),
             color = animBg,
             border = BorderStroke(1.dp, animBorder),
@@ -651,7 +613,6 @@ fun BentoSegmentedTabs(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(4.dp)
-                .height(42.dp)
         ) {
             val segWidth = maxWidth / count
             val indicatorOffset by animateDpAsState(
@@ -659,41 +620,54 @@ fun BentoSegmentedTabs(
                 animationSpec = Motion.snapDp(),
                 label = "segIndicatorOffset"
             )
-            // Sliding active pill (lambda offset avoids per-frame recomposition)
-            Surface(
-                modifier = Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
-                    .width(segWidth)
-                    .fillMaxHeight(),
-                shape = RoundedCornerShape(999.dp),
-                color = pillBg,
-                border = BorderStroke(1.dp, trackBorder)
-            ) {}
-            Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEachIndexed { idx, label ->
-                    val isSelected = idx == safeIndex
-                    val textColor by animateColorAsState(
-                        if (isSelected) KarkhanaColors.Slate900 else KarkhanaColors.Slate600,
-                        Motion.quickTween(),
-                        label = "segText$idx"
-                    )
-                    Box(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Sliding active pill matched to Row height without IntrinsicSize on SubcomposeLayout
+                Box(modifier = Modifier.matchParentSize()) {
+                    Surface(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { onSelect(idx) }
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            .offset { androidx.compose.ui.unit.IntOffset(indicatorOffset.roundToPx(), 0) }
+                            .width(segWidth)
+                            .fillMaxHeight(),
+                        shape = RoundedCornerShape(999.dp),
+                        color = pillBg,
+                        border = BorderStroke(1.dp, trackBorder)
+                    ) {}
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectableGroup()
+                ) {
+                    tabs.forEachIndexed { idx, label ->
+                        val isSelected = idx == safeIndex
+                        val textColor by animateColorAsState(
+                            if (isSelected) KarkhanaColors.Slate900 else KarkhanaColors.Slate600,
+                            Motion.quickTween(),
+                            label = "segText$idx"
                         )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = isSelected
+                                }
+                                .clickable { onSelect(idx) }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -731,15 +705,19 @@ fun SegmentedBlockMeter(
     modifier: Modifier = Modifier,
     segments: Int = 5
 ) {
+    val s = LocalStrings.current
     val clamped = ratio.coerceIn(0f, 1f)
+    val percent = kotlin.math.round(clamped * 100f).toInt()
     val filledCount = if (clamped <= 0f) 0 else kotlin.math.ceil(clamped * segments).toInt().coerceIn(1, segments)
     val targetActiveColor = when {
-        clamped < 0.25f -> KarkhanaColors.Vermilion
+        clamped < 0.25f -> KarkhanaColors.Red700
         clamped < 0.55f -> KarkhanaColors.Amber700
-        else -> KarkhanaColors.Mint
+        else -> KarkhanaColors.Green700
     }
     Row(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "$percent% ${s.left}"
+        },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -780,11 +758,12 @@ fun StatSubTile(
     val tileMod = modifier
         .clip(RoundedCornerShape(12.dp))
         .background(bg)
-        .let { if (onClick != null) it.bentoPress(0.95f, onClick) else it }
+        .let { if (onClick != null) it.heightIn(min = 48.dp).bentoPress(0.95f, onClick) else it }
         .padding(horizontal = 6.dp, vertical = 8.dp)
     Column(
         modifier = tileMod,
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         TabularMoneyText(
             text = value,
@@ -794,12 +773,67 @@ fun StatSubTile(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            style = MaterialTheme.typography.labelSmall,
             color = KarkhanaColors.Slate600,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+/** Shared rounded Bento search field (16dp radius, canvas-matched surface, 48dp clear hit target). */
+@Composable
+fun KarkhanaSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val s = LocalStrings.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = {
+            Text(
+                placeholder,
+                color = KarkhanaColors.Slate600,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                AppIcons.Search,
+                contentDescription = null,
+                tint = KarkhanaColors.Slate600,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        trailingIcon = {
+            AnimatedVisibility(
+                visible = query.isNotEmpty(),
+                enter = fadeIn(Motion.quickTween()) + scaleIn(Motion.SnapSpring),
+                exit = fadeOut(Motion.quickTween()) + scaleOut(Motion.quickTween())
+            ) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(48.dp)) {
+                    Icon(AppIcons.Close, s.clearSearch, tint = KarkhanaColors.Slate600, modifier = Modifier.size(19.dp))
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = KarkhanaColors.CardWhite,
+            unfocusedContainerColor = KarkhanaColors.CardWhite,
+            focusedBorderColor = KarkhanaColors.Slate300,
+            unfocusedBorderColor = KarkhanaColors.Slate200,
+            cursorColor = KarkhanaColors.Slate900
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+    )
 }
 
 @Composable
@@ -963,7 +997,8 @@ fun KarkhanaTopBar(
                     color = KarkhanaColors.Slate900,
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() }
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -990,6 +1025,9 @@ fun ConfirmDeleteDialog(
     onDismiss: () -> Unit
 ) {
     var confirming by remember { mutableStateOf(false) }
+    val isDark = KarkhanaColors.palette.isDark
+    val confirmBg = if (isDark) KarkhanaColors.Vermilion else KarkhanaColors.Red700
+    val confirmFg = if (isDark) Color(0xFF141414) else Color.White
     AlertDialog(
         onDismissRequest = { if (!confirming) onDismiss() },
         containerColor = KarkhanaColors.CardWhite,
@@ -1007,11 +1045,11 @@ fun ConfirmDeleteDialog(
                 enabled = !confirming,
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = KarkhanaColors.Vermilion,
-                    contentColor = Color.White
+                    containerColor = confirmBg,
+                    contentColor = confirmFg
                 )
             ) {
-                Text(confirmLabel)
+                Text(confirmLabel, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

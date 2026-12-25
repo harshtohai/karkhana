@@ -30,6 +30,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +52,7 @@ import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.util.DateUtil
 import com.karkhana.app.util.MoneyUtil
 import com.karkhana.app.util.ReportExporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -82,7 +85,9 @@ fun WorkerProfileScreen(
     var showWageDialog by rememberSaveable { mutableStateOf(false) }
     var showAdvanceSheet by rememberSaveable { mutableStateOf(false) }
     var editPaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var duplicatePaymentId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var showAvatarLightbox by rememberSaveable { mutableStateOf(false) }
     var attendancePickDate by rememberSaveable { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
 
@@ -117,8 +122,9 @@ fun WorkerProfileScreen(
                     IconButton(onClick = { showEditWorker = true }, modifier = Modifier.size(48.dp)) {
                         Icon(AppIcons.Edit, s.editWorker, tint = KarkhanaColors.Slate900)
                     }
+                    Spacer(Modifier.width(8.dp))
                     IconButton(onClick = { showDeleteConfirm = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red700)
+                        Icon(AppIcons.Delete, "${s.delete} ${worker.name}", tint = KarkhanaColors.Red700)
                     }
                 }
             )
@@ -136,23 +142,30 @@ fun WorkerProfileScreen(
                         LocalPhotoImage(
                             photoPath = worker.photoPath,
                             fallbackIcon = AppIcons.Person,
-                            modifier = Modifier.size(84.dp),
+                            modifier = Modifier
+                                .size(84.dp)
+                                .let { mod ->
+                                    if (!worker.photoPath.isNullOrBlank()) {
+                                        mod.clip(androidx.compose.foundation.shape.CircleShape).clickable { showAvatarLightbox = true }
+                                    } else mod
+                                },
                             sizePx = 320,
                             isCircular = true,
                             contentDescription = worker.name
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(worker.name, style = MaterialTheme.typography.titleLarge)
-                            StatusPill(worker.roleTag, KarkhanaColors.Amber700, KarkhanaColors.Amber100)
+                            StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
                             val wSiteId = worker.currentSiteId
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = if (wSiteId != null && onOpenSite != null) {
                                     Modifier
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { onOpenSite(wSiteId) }
-                                        .padding(vertical = 3.dp, horizontal = 2.dp)
+                                        .padding(horizontal = 4.dp)
                                 } else Modifier.padding(vertical = 2.dp)
                             ) {
                                 Icon(
@@ -176,6 +189,7 @@ fun WorkerProfileScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             runCatching {
@@ -183,7 +197,7 @@ fun WorkerProfileScreen(
                                                 context.startActivity(intent)
                                             }
                                         }
-                                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                                        .padding(horizontal = 4.dp)
                                 ) {
                                     Icon(AppIcons.Phone, null, tint = KarkhanaColors.Blue700, modifier = Modifier.size(16.dp))
                                     Text(worker.phone, style = MaterialTheme.typography.bodyMedium, color = KarkhanaColors.Blue700)
@@ -231,7 +245,7 @@ fun WorkerProfileScreen(
                         fontSizeSp = 26
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(s.wagesEarned, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.earnedPaise), color = KarkhanaColors.HeroText, fontSizeSp = 14)
@@ -243,6 +257,26 @@ fun WorkerProfileScreen(
                         Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text(s.settlements, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TabularMoneyText(MoneyUtil.formatPaise(allTimeLedger.settlementsPaise), color = KarkhanaColors.HeroText, fontSizeSp = 14)
+                        }
+                    }
+                    if (allTimeLedger.bonusPaise > 0L || allTimeLedger.deductionPaise > 0L) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (allTimeLedger.bonusPaise > 0L) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(s.workerBonus, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText("+${MoneyUtil.formatPaise(allTimeLedger.bonusPaise)}", color = Color(0xFF4ADE80), fontSizeSp = 14)
+                                }
+                            }
+                            if (allTimeLedger.deductionPaise > 0L) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = if (allTimeLedger.bonusPaise > 0L) Alignment.End else Alignment.Start
+                                ) {
+                                    Text(s.workerDeduction, style = MaterialTheme.typography.labelSmall, color = KarkhanaColors.HeroSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    TabularMoneyText("-${MoneyUtil.formatPaise(allTimeLedger.deductionPaise)}", color = Color(0xFFFCA5A5), fontSizeSp = 14)
+                                }
+                            }
                         }
                     }
                 }
@@ -276,7 +310,8 @@ fun WorkerProfileScreen(
                                         ReportExporter.shareFile(context, file, "application/pdf", s.shareSlip)
                                     }.onSuccess { shared ->
                                         if (!shared) snackbar.showSnackbar(s.shareError)
-                                    }.onFailure {
+                                    }.onFailure { e ->
+                                        if (e is CancellationException) throw e
                                         snackbar.showSnackbar(s.shareError)
                                     }
                                     exporting = false
@@ -303,7 +338,8 @@ fun WorkerProfileScreen(
                                         ReportExporter.shareFile(context, file, "image/png", s.shareSlip)
                                     }.onSuccess { shared ->
                                         if (!shared) snackbar.showSnackbar(s.shareError)
-                                    }.onFailure {
+                                    }.onFailure { e ->
+                                        if (e is CancellationException) throw e
                                         snackbar.showSnackbar(s.shareError)
                                     }
                                     exporting = false
@@ -323,6 +359,9 @@ fun WorkerProfileScreen(
 
             // Signature Matte Carbon "Daily Activity" Circular Calendar (DESIGN.md)
             item {
+                val monthLabel = DateUtil.formatMonthLabel(selectedMonth)
+                val summaryDesc = "${s.present}: ${monthLedger.presentDays}, ${s.halfDay}: ${monthLedger.halfDays}, ${s.absent}: ${monthLedger.absentDays}, ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}"
+                val isSunlightHero = KarkhanaColors.HeroBg == Color.Black
                 KarkhanaCard(
                     bgColor = KarkhanaColors.HeroBg,
                     borderColor = KarkhanaColors.HeroBorder,
@@ -341,16 +380,17 @@ fun WorkerProfileScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                             Text(
-                                DateUtil.formatMonthLabel(selectedMonth),
+                                monthLabel,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = KarkhanaColors.HeroText,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                "${s.presentShort}:${monthLedger.presentDays}  •  ${s.halfShort}:${monthLedger.halfDays}  •  ${s.absentShort}:${monthLedger.absentDays}  •  ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}",
+                                "${s.presentShort}: ${monthLedger.presentDays}  •  ${s.halfShort}: ${monthLedger.halfDays}  •  ${s.absentShort}: ${monthLedger.absentDays}  •  ${MoneyUtil.formatPaise(monthLedger.earnedPaise)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = KarkhanaColors.HeroSubText,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.semantics { contentDescription = summaryDesc }
                             )
                         }
                         val isCurOrFutureMonth = selectedMonth >= DateUtil.currentYearMonth()
@@ -365,7 +405,7 @@ fun WorkerProfileScreen(
                             Icon(
                                 AppIcons.ChevronRight,
                                 s.next,
-                                tint = if (isCurOrFutureMonth) Color(0xFF444444) else KarkhanaColors.HeroText
+                                tint = if (isCurOrFutureMonth) Color(0xFF7A7A7A) else KarkhanaColors.HeroText
                             )
                         }
                     }
@@ -403,22 +443,30 @@ fun WorkerProfileScreen(
                         val calByDate = remember(state.attendance, workerId, month) {
                             state.attendance.filter { it.workerId == workerId && it.date.startsWith(month) }.associateBy { it.date }
                         }
+                        val displayMonthLabel = DateUtil.formatMonthLabel(month)
                         Column {
                             cells.chunked(7).forEach { week ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
                                     week.forEach { day ->
                                         if (day == null) {
-                                            Spacer(Modifier.weight(1f).height(44.dp))
+                                            Spacer(Modifier.weight(1f).height(48.dp))
                                         } else {
                                             val iso = DateUtil.dayIso(month, day)
                                             val isFutureDay = iso > todayIso
                                             val isToday = iso == todayIso
                                             val entry = calByDate[iso]
+                                            val statusText = when {
+                                                isFutureDay -> s.futureDateWarn
+                                                entry?.status == AttendanceStatus.PRESENT -> s.present
+                                                entry?.status == AttendanceStatus.HALF_DAY -> s.halfDay
+                                                entry?.status == AttendanceStatus.ABSENT -> s.absent
+                                                else -> s.unmarked
+                                            }
                                             val targetBg = when {
-                                                isFutureDay -> Color(0xFF1F1F1F)
+                                                isFutureDay -> Color.Transparent
                                                 entry?.status == AttendanceStatus.PRESENT -> limeColor
                                                 entry?.status == AttendanceStatus.HALF_DAY -> Color.Transparent
                                                 entry?.status == AttendanceStatus.ABSENT -> vermilionColor
@@ -427,10 +475,10 @@ fun WorkerProfileScreen(
                                             val bg by animateColorAsState(targetBg, Motion.quickTween(), label = "calBg")
                                             val numColor by animateColorAsState(
                                                 when {
-                                                    isFutureDay -> Color(0xFF525252)
+                                                    isFutureDay -> if (isSunlightHero) Color(0xFFA3A3A3) else Color(0xFF9A9A9A)
                                                     entry?.status == AttendanceStatus.PRESENT -> onLimeColor
                                                     entry?.status == AttendanceStatus.HALF_DAY -> limeColor
-                                                    entry?.status == AttendanceStatus.ABSENT -> Color.White
+                                                    entry?.status == AttendanceStatus.ABSENT -> if (isSunlightHero) Color.White else Color(0xFF141414)
                                                     else -> KarkhanaColors.HeroText
                                                 },
                                                 Motion.quickTween(),
@@ -440,16 +488,25 @@ fun WorkerProfileScreen(
                                                 when {
                                                     entry?.status == AttendanceStatus.HALF_DAY -> limeColor
                                                     isToday -> Color.White
+                                                    isFutureDay -> if (isSunlightHero) Color(0xFF525252) else Color(0xFF3A3A3A)
                                                     else -> Color.Transparent
                                                 },
                                                 Motion.quickTween(),
                                                 label = "calBorder"
                                             )
-                                            val borderWidth = if (entry?.status == AttendanceStatus.HALF_DAY || isToday) 1.6.dp else 0.dp
+                                            val borderWidth = when {
+                                                entry?.status == AttendanceStatus.HALF_DAY || isToday -> 1.6.dp
+                                                isFutureDay -> 1.dp
+                                                else -> 0.dp
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .height(44.dp)
+                                                    .height(48.dp)
+                                                    .semantics(mergeDescendants = true) {
+                                                        contentDescription = "$day $displayMonthLabel, $statusText"
+                                                        if (isFutureDay) disabled()
+                                                    }
                                                     .clickable {
                                                         if (isFutureDay) {
                                                             scope.launch {
@@ -465,7 +522,7 @@ fun WorkerProfileScreen(
                                             ) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(38.dp)
+                                                        .size(40.dp)
                                                         .clip(RoundedCornerShape(999.dp))
                                                         .background(bg)
                                                         .border(borderWidth, borderColor, RoundedCornerShape(999.dp)),
@@ -490,7 +547,10 @@ fun WorkerProfileScreen(
 
             // Advances & Payments in selected month
             item {
-                Text("${s.advances} & ${s.settlements} (${DateUtil.formatMonthLabel(selectedMonth)})", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${s.hisab} (${DateUtil.formatMonthLabel(selectedMonth)})",
+                    style = MaterialTheme.typography.titleMedium
+                )
             }
             if (monthPayments.isEmpty()) {
                 item {
@@ -504,10 +564,41 @@ fun WorkerProfileScreen(
                         showSiteBadge = true,
                         onOpenSite = onOpenSite,
                         onEdit = { editPaymentId = p.id },
+                        onDuplicate = { duplicatePaymentId = p.id },
                         onDelete = {
                             vm.deletePayment(
                                 p,
-                                onError = { scope.launch { snackbar.showSnackbar(s.actionFailed) } }
+                                onDone = {
+                                    scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        val res = snackbar.showSnackbar(
+                                            message = s.movedToBin,
+                                            actionLabel = s.undo,
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            val binItem = vm.uiState.value.recycleBinItems
+                                                .firstOrNull { it.id.startsWith("pay_${p.id}_") }
+                                            if (binItem != null) {
+                                                vm.restoreRecycleItem(
+                                                    binItem,
+                                                    onError = {
+                                                        scope.launch {
+                                                            snackbar.currentSnackbarData?.dismiss()
+                                                            snackbar.showSnackbar(s.actionFailed)
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                                onError = {
+                                    scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        snackbar.showSnackbar(s.actionFailed)
+                                    }
+                                }
                             )
                         }
                     )
@@ -551,16 +642,34 @@ fun WorkerProfileScreen(
             } else {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AttendanceBigBtn("${s.presentShort}\n${s.present}", existing?.status == AttendanceStatus.PRESENT, KarkhanaColors.Green700, KarkhanaColors.Green100, Modifier.weight(1f)) {
-                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.PRESENT)
-                        attendancePickDate = null
+                        vm.markAttendance(
+                            workerId, targetSiteId, dateIso, AttendanceStatus.PRESENT,
+                            onSavedWithUndo = { attendancePickDate = null },
+                            onError = {
+                                attendancePickDate = null
+                                scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                            }
+                        )
                     }
                     AttendanceBigBtn("${s.halfShort}\n${s.halfDay}", existing?.status == AttendanceStatus.HALF_DAY, KarkhanaColors.Amber700, KarkhanaColors.Amber100, Modifier.weight(1f)) {
-                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.HALF_DAY)
-                        attendancePickDate = null
+                        vm.markAttendance(
+                            workerId, targetSiteId, dateIso, AttendanceStatus.HALF_DAY,
+                            onSavedWithUndo = { attendancePickDate = null },
+                            onError = {
+                                attendancePickDate = null
+                                scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                            }
+                        )
                     }
                     AttendanceBigBtn("${s.absentShort}\n${s.absent}", existing?.status == AttendanceStatus.ABSENT, KarkhanaColors.Red700, KarkhanaColors.Red100, Modifier.weight(1f)) {
-                        vm.markAttendance(workerId, targetSiteId, dateIso, AttendanceStatus.ABSENT)
-                        attendancePickDate = null
+                        vm.markAttendance(
+                            workerId, targetSiteId, dateIso, AttendanceStatus.ABSENT,
+                            onSavedWithUndo = { attendancePickDate = null },
+                            onError = {
+                                attendancePickDate = null
+                                scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                            }
+                        )
                     }
                 }
                 if (existing != null) {
@@ -584,17 +693,23 @@ fun WorkerProfileScreen(
             state = state,
             defaultSiteId = worker.currentSiteId,
             onSave = { name, phone, role, photo, siteId, wagePaise, eff ->
-                vm.saveWorker(worker, name, phone, role, photo, siteId, wagePaise, eff)
-                showEditWorker = false
+                vm.saveWorker(
+                    worker, name, phone, role, photo, siteId, wagePaise, eff,
+                    onDone = { showEditWorker = false },
+                    onError = {
+                        showEditWorker = false
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                    }
+                )
             },
             onDismiss = { showEditWorker = false }
         )
     }
 
     if (showWageDialog) {
-        var rateInput by remember { mutableStateOf(MoneyUtil.paiseToInput(currentWage)) }
-        var effInput by remember { mutableStateOf(DateUtil.todayIso()) }
-        var showDatePicker by remember { mutableStateOf(false) }
+        var rateInput by rememberSaveable { mutableStateOf(MoneyUtil.paiseToInput(currentWage)) }
+        var effInput by rememberSaveable { mutableStateOf(DateUtil.todayIso()) }
+        var showDatePicker by rememberSaveable { mutableStateOf(false) }
         var savingWage by remember { mutableStateOf(false) }
         val parsedRate = UiValidators.parsePositivePaiseStrict(rateInput)
         val rateInvalid = rateInput.isNotBlank() && parsedRate == null
@@ -637,7 +752,7 @@ fun WorkerProfileScreen(
                         workerId, p, effInput.trim(),
                         onError = {
                             savingWage = false
-                            scope.launch { snackbar.showSnackbar(s.actionFailed) }
+                            scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
                         },
                         onDone = {
                             showWageDialog = false
@@ -666,36 +781,71 @@ fun WorkerProfileScreen(
             defaultWorkerId = worker.id,
             defaultCategory = PaymentCategory.WORKER_ADVANCE,
             onSave = { p ->
-                vm.savePayment(p)
-                showAdvanceSheet = false
+                vm.savePayment(
+                    p,
+                    onDone = { showAdvanceSheet = false },
+                    onError = {
+                        showAdvanceSheet = false
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                    }
+                )
             },
             onDismiss = { showAdvanceSheet = false }
         )
     }
 
-    editPaymentId?.let { pid ->
-        val existing = state.payments.firstOrNull { it.id == pid }
-        if (existing == null) {
-            editPaymentId = null
-        } else {
-            PaymentFormSheet(
-                state = state,
-                defaultSiteId = existing.siteId,
-                defaultWorkerId = existing.workerId,
-                existing = existing,
-                onSave = { updated ->
-                    vm.savePayment(updated)
-                    editPaymentId = null
-                },
-                onDismiss = { editPaymentId = null }
-            )
-        }
+    val editPayment = editPaymentId?.let { pid -> state.payments.firstOrNull { it.id == pid } }
+    LaunchedEffect(editPaymentId, editPayment) {
+        if (editPaymentId != null && editPayment == null) editPaymentId = null
+    }
+    if (editPayment != null) {
+        PaymentFormSheet(
+            state = state,
+            defaultSiteId = editPayment.siteId,
+            defaultWorkerId = editPayment.workerId,
+            existing = editPayment,
+            onSave = { updated ->
+                vm.savePayment(
+                    updated,
+                    onDone = { editPaymentId = null },
+                    onError = {
+                        editPaymentId = null
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                    }
+                )
+            },
+            onDismiss = { editPaymentId = null }
+        )
+    }
+
+    val duplicatePayment = duplicatePaymentId?.let { pid -> state.payments.firstOrNull { it.id == pid } }
+    LaunchedEffect(duplicatePaymentId, duplicatePayment) {
+        if (duplicatePaymentId != null && duplicatePayment == null) duplicatePaymentId = null
+    }
+    if (duplicatePayment != null) {
+        PaymentFormSheet(
+            state = state,
+            defaultSiteId = duplicatePayment.siteId,
+            defaultWorkerId = duplicatePayment.workerId,
+            duplicateFrom = duplicatePayment,
+            onSave = { copy ->
+                vm.savePayment(
+                    copy,
+                    onDone = { duplicatePaymentId = null },
+                    onError = {
+                        duplicatePaymentId = null
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
+                    }
+                )
+            },
+            onDismiss = { duplicatePaymentId = null }
+        )
     }
 
     if (showDeleteConfirm) {
         ConfirmDeleteDialog(
             title = s.delete,
-            message = s.confirmDeleteWorkerWarn,
+            message = "${worker.name}: ${s.confirmDeleteWorkerWarn}",
             confirmLabel = s.delete,
             cancelLabel = s.cancel,
             onConfirm = {
@@ -705,12 +855,20 @@ fun WorkerProfileScreen(
                     worker,
                     onError = {
                         deleting = false
-                        scope.launch { snackbar.showSnackbar(s.actionFailed) }
+                        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(s.actionFailed) }
                     },
                     onDone = { onBack() }
                 )
             },
             onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
+    if (showAvatarLightbox && !worker.photoPath.isNullOrBlank()) {
+        PhotoLightboxDialog(
+            items = listOf(LightboxPhotoItem(id = worker.id, path = worker.photoPath, title = worker.name, subtitle = worker.roleTag)),
+            initialIndex = 0,
+            onDismiss = { showAvatarLightbox = false }
         )
     }
 }

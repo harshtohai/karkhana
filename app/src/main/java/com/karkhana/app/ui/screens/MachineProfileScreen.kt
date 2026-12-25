@@ -4,12 +4,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,6 +21,7 @@ import com.karkhana.app.ui.state.KarkhanaViewModel
 import com.karkhana.app.ui.strings.LocalStrings
 import com.karkhana.app.ui.theme.KarkhanaColors
 import com.karkhana.app.util.DateUtil
+import kotlinx.coroutines.launch
 
 @Composable
 fun MachineProfileScreen(
@@ -30,6 +32,8 @@ fun MachineProfileScreen(
     onOpenSite: ((Long) -> Unit)? = null
 ) {
     val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var deleting by remember { mutableStateOf(false) }
     val machine = state.machines.firstOrNull { it.id == machineId }
     if (machine == null) {
@@ -45,6 +49,7 @@ fun MachineProfileScreen(
     var showEdit by rememberSaveable { mutableStateOf(false) }
     var showMove by rememberSaveable { mutableStateOf(false) }
     var showDelete by rememberSaveable { mutableStateOf(false) }
+    var viewingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val history = remember(state.machineTransfers, machineId) {
         state.machineTransfers.filter { it.machineId == machineId }.sortedByDescending { it.movedAt }
@@ -53,6 +58,7 @@ fun MachineProfileScreen(
 
     Scaffold(
         containerColor = KarkhanaColors.SurfaceBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             KarkhanaTopBar(
                 title = machine.name,
@@ -62,8 +68,9 @@ fun MachineProfileScreen(
                     IconButton(onClick = { showEdit = true }, modifier = Modifier.size(48.dp)) {
                         Icon(AppIcons.Edit, s.editMachine, tint = KarkhanaColors.Slate900)
                     }
+                    Spacer(Modifier.width(8.dp))
                     IconButton(onClick = { showDelete = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(AppIcons.Delete, s.delete, tint = KarkhanaColors.Red700)
+                        Icon(AppIcons.Delete, "${s.delete} ${machine.name}", tint = KarkhanaColors.Red700)
                     }
                 }
             )
@@ -80,7 +87,13 @@ fun MachineProfileScreen(
                         LocalPhotoImage(
                             photoPath = machine.photoPath,
                             fallbackIcon = AppIcons.Wrench,
-                            modifier = Modifier.size(92.dp),
+                            modifier = Modifier
+                                .size(92.dp)
+                                .let { mod ->
+                                    if (!machine.photoPath.isNullOrBlank()) {
+                                        mod.clip(RoundedCornerShape(12.dp)).clickable { viewingPhotoPath = machine.photoPath }
+                                    } else mod
+                                },
                             sizePx = 400,
                             contentDescription = machine.name
                         )
@@ -95,8 +108,11 @@ fun MachineProfileScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = if (onOpenSite != null) {
-                                    Modifier.clickable { onOpenSite(machine.currentSiteId) }
-                                        .padding(vertical = 4.dp)
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenSite(machine.currentSiteId) }
+                                        .padding(horizontal = 4.dp)
                                 } else Modifier
                             ) {
                                 Icon(
@@ -140,7 +156,25 @@ fun MachineProfileScreen(
                         items = MachineState.ALL,
                         selected = machine.state,
                         labelMapper = { machineStateLabel(it, s) },
-                        onSelect = { newState -> vm.updateMachineState(machine, newState) }
+                        onSelect = { newState ->
+                            val lbl = machineStateLabel(newState, s)
+                            vm.updateMachineStateQuick(
+                                machine,
+                                newState,
+                                onDone = {
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar("${machine.name}: $lbl")
+                                    }
+                                },
+                                onError = {
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(s.actionFailed)
+                                    }
+                                }
+                            )
+                        }
                     )
                 }
             }
@@ -176,7 +210,10 @@ fun MachineProfileScreen(
                                 LocalPhotoImage(
                                     photoPath = t.photoPath,
                                     fallbackIcon = AppIcons.Gallery,
-                                    modifier = Modifier.size(56.dp),
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { viewingPhotoPath = t.photoPath },
                                     contentDescription = s.photo
                                 )
                             }
@@ -191,8 +228,17 @@ fun MachineProfileScreen(
         MachineFormSheet(
             existing = machine, state = state, defaultSiteId = machine.currentSiteId,
             onSave = { name, type, serial, st, loc, photo, notes ->
-                vm.saveMachine(machine, name, type, serial, st, loc, photo, notes)
-                showEdit = false
+                vm.saveMachine(
+                    machine, name, type, serial, st, loc, photo, notes,
+                    onDone = { showEdit = false },
+                    onError = {
+                        showEdit = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showEdit = false }
         )
@@ -201,8 +247,17 @@ fun MachineProfileScreen(
         MoveMachineSheet(
             machine = machine, state = state,
             onMove = { to, st, note, photo ->
-                vm.moveMachine(machine, to, st, note, photo)
-                showMove = false
+                vm.moveMachine(
+                    machine, to, st, note, photo,
+                    onDone = { showMove = false },
+                    onError = {
+                        showMove = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
             },
             onDismiss = { showMove = false }
         )
@@ -210,7 +265,7 @@ fun MachineProfileScreen(
     if (showDelete) {
         ConfirmDeleteDialog(
             title = s.delete,
-            message = s.confirmDelete,
+            message = "${s.confirmDelete} (${machine.name})",
             confirmLabel = s.delete,
             cancelLabel = s.cancel,
             onConfirm = {
@@ -218,11 +273,24 @@ fun MachineProfileScreen(
                 deleting = true
                 vm.deleteMachine(
                     machine,
-                    onError = { deleting = false },
+                    onError = {
+                        deleting = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    },
                     onDone = { onBack() }
                 )
             },
             onDismiss = { showDelete = false }
+        )
+    }
+    viewingPhotoPath?.let { path ->
+        PhotoLightboxDialog(
+            items = listOf(LightboxPhotoItem(id = machine.id, path = path, title = machine.name, subtitle = machine.typeTag)),
+            initialIndex = 0,
+            onDismiss = { viewingPhotoPath = null }
         )
     }
 }

@@ -40,17 +40,36 @@ fun KarkhanaRoot(
     vm: KarkhanaViewModel,
     state: KarkhanaUiState,
     isDark: Boolean = false,
-    initialShortcut: String? = null
+    initialShortcut: String? = null,
+    shortcutSeq: Int = 0
 ) {
     val navController = rememberNavController()
 
     fun navigateSingle(route: String) {
-        navController.navigate(route) { launchSingleTop = true }
+        if (route == Routes.WORKERS || route == Routes.MACHINES || route == Routes.SETTINGS) {
+            navController.navigate(route) {
+                popUpTo(Routes.HOME) { saveState = false }
+                launchSingleTop = true
+            }
+        } else {
+            val popped = runCatching { navController.popBackStack(route, inclusive = false) }.getOrDefault(false)
+            if (!popped) {
+                navController.navigate(route) { launchSingleTop = true }
+            }
+        }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val s = com.karkhana.app.ui.strings.LocalStrings.current
+    val isHi = state.lang == com.karkhana.app.ui.strings.AppLang.HI
+
+    fun showErrorSnackbar(msg: String = s.actionFailed) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     var showQuickActions by rememberSaveable { mutableStateOf(false) }
     var showAddSite by rememberSaveable { mutableStateOf(false) }
@@ -58,16 +77,50 @@ fun KarkhanaRoot(
     var showAddMachine by rememberSaveable { mutableStateOf(false) }
     var showAddPayment by rememberSaveable { mutableStateOf(false) }
     var moveMachineId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var shortcutHandled by rememberSaveable { mutableStateOf(false) }
+    var lastHandledShortcutKey by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.isLoaded, initialShortcut) {
-        if (!shortcutHandled && state.isLoaded && !initialShortcut.isNullOrBlank()) {
-            shortcutHandled = true
-            val firstSite = state.orderedVisibleRealSites.firstOrNull() ?: state.realSites.firstOrNull()
-            when (initialShortcut) {
-                "attendance" -> if (firstSite != null) navigateSingle(Routes.site(firstSite.id, 0))
-                "payment" -> showAddPayment = true
-                "photo" -> if (firstSite != null) navigateSingle(Routes.site(firstSite.id, 3))
+    LaunchedEffect(state.isLoaded, initialShortcut, shortcutSeq) {
+        val action = initialShortcut?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val key = "$action#$shortcutSeq"
+        if (!state.isLoaded || lastHandledShortcutKey == key) return@LaunchedEffect
+        lastHandledShortcutKey = key
+        val firstVisibleSite = state.orderedVisibleRealSites.firstOrNull()
+        val hasAnyRealSite = state.realSites.isNotEmpty()
+        when (action) {
+            "attendance" -> {
+                if (firstVisibleSite != null) {
+                    navigateSingle(Routes.site(firstVisibleSite.id, 0))
+                } else {
+                    showErrorSnackbar(
+                        if (!hasAnyRealSite) {
+                            if (isHi) "हाज़िरी लगाने के लिए पहले साइट जोड़ें।" else "Add a site first to mark attendance."
+                        } else {
+                            if (isHi) "कोई चालू साइट नहीं — पहले पुरानी साइट वापस लाएँ।" else "No active sites — restore an archived site first."
+                        }
+                    )
+                }
+            }
+            "payment" -> {
+                if (hasAnyRealSite) {
+                    showAddPayment = true
+                } else {
+                    showErrorSnackbar(
+                        if (isHi) "पेमेंट जोड़ने के लिए पहले साइट जोड़ें।" else "Add a site first to record a payment."
+                    )
+                }
+            }
+            "photo" -> {
+                if (firstVisibleSite != null) {
+                    navigateSingle(Routes.site(firstVisibleSite.id, 3))
+                } else {
+                    showErrorSnackbar(
+                        if (!hasAnyRealSite) {
+                            if (isHi) "काम की फ़ोटो जोड़ने के लिए पहले साइट जोड़ें।" else "Add a site first to add a work photo."
+                        } else {
+                            if (isHi) "कोई चालू साइट नहीं — पहले पुरानी साइट वापस लाएँ।" else "No active sites — restore an archived site first."
+                        }
+                    )
+                }
             }
         }
     }
@@ -220,10 +273,17 @@ fun KarkhanaRoot(
         SiteFormSheet(
             existing = null,
             onSave = { site ->
-                vm.saveSite(site) { newId ->
-                    showAddSite = false
-                    navigateSingle(Routes.site(newId))
-                }
+                vm.saveSite(
+                    site = site,
+                    onError = {
+                        showAddSite = false
+                        showErrorSnackbar()
+                    },
+                    onDone = { newId ->
+                        showAddSite = false
+                        navigateSingle(Routes.site(newId))
+                    }
+                )
             },
             onDismiss = { showAddSite = false }
         )
@@ -237,7 +297,12 @@ fun KarkhanaRoot(
             onSave = { name, phone, role, photo, siteId, wage, eff ->
                 vm.saveWorker(
                     null, name, phone, role, photo, siteId, wage, eff,
+                    onError = {
+                        showAddWorker = false
+                        showErrorSnackbar()
+                    },
                     onDone = {
+                        showAddWorker = false
                         if (siteId != null) {
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -253,7 +318,6 @@ fun KarkhanaRoot(
                         }
                     }
                 )
-                showAddWorker = false
             },
             onDismiss = { showAddWorker = false }
         )
@@ -267,7 +331,12 @@ fun KarkhanaRoot(
             onSave = { name, type, serial, st, loc, photo, notes ->
                 vm.saveMachine(
                     null, name, type, serial, st, loc, photo, notes,
+                    onError = {
+                        showAddMachine = false
+                        showErrorSnackbar()
+                    },
                     onDone = {
+                        showAddMachine = false
                         if (loc > 0L) {
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -283,7 +352,6 @@ fun KarkhanaRoot(
                         }
                     }
                 )
-                showAddMachine = false
             },
             onDismiss = { showAddMachine = false }
         )
@@ -294,8 +362,16 @@ fun KarkhanaRoot(
             state = state,
             defaultSiteId = null,
             onSave = { p ->
-                vm.savePayment(p)
-                showAddPayment = false
+                vm.savePayment(
+                    payment = p,
+                    onError = {
+                        showAddPayment = false
+                        showErrorSnackbar()
+                    },
+                    onDone = {
+                        showAddPayment = false
+                    }
+                )
             },
             onDismiss = { showAddPayment = false }
         )
@@ -304,14 +380,26 @@ fun KarkhanaRoot(
     moveMachineId?.let { id ->
         val machine = state.machines.firstOrNull { it.id == id }
         if (machine == null) {
-            moveMachineId = null
+            LaunchedEffect(id) { moveMachineId = null }
         } else {
             MoveMachineSheet(
                 machine = machine,
                 state = state,
                 onMove = { to, st, note, photo ->
-                    vm.moveMachine(machine, to, st, note, photo)
-                    moveMachineId = null
+                    vm.moveMachine(
+                        machine = machine,
+                        toSiteId = to,
+                        newState = st,
+                        note = note,
+                        photoPath = photo,
+                        onError = {
+                            moveMachineId = null
+                            showErrorSnackbar()
+                        },
+                        onDone = {
+                            moveMachineId = null
+                        }
+                    )
                 },
                 onDismiss = { moveMachineId = null }
             )

@@ -178,4 +178,100 @@ class AppPrefsTest {
         assertEquals(listOf("fresh"), after.map { it.id })
         assertTrue(prefs.clearRecycleBin().isEmpty())
     }
+
+    @Test
+    fun recycleBinEvictionAndClearReturnPhotoPaths() {
+        val now = 1_800_000_000_000L
+        val expiredPhoto = com.karkhana.app.data.prefs.RecycleBinItem(
+            id = "expired_p",
+            kind = "SITE_PHOTO",
+            title = "Old Photo",
+            subtitle = "Site",
+            payloadJson = """{"siteId":1,"photoPath":"old_work.jpg","caption":"Old"}""",
+            deletedAtMs = now - (31L * 24L * 60L * 60L * 1000L)
+        )
+        prefs.addRecycleBinItem(expiredPhoto, nowMs = expiredPhoto.deletedAtMs)
+        val freshPay = com.karkhana.app.data.prefs.RecycleBinItem(
+            id = "fresh_pay",
+            kind = "PAYMENT",
+            title = "Bill",
+            subtitle = "Site",
+            payloadJson = """{"siteId":1,"receiptPhotoPath":"bill_1.jpg"}""",
+            deletedAtMs = now
+        )
+        val (_, evicted) = prefs.addRecycleBinItemWithEvicted(freshPay, nowMs = now)
+        assertEquals(listOf("old_work.jpg"), evicted)
+
+        val cleared = prefs.clearRecycleBinReturningPhotos()
+        assertEquals(listOf("bill_1.jpg"), cleared)
+        assertTrue(prefs.getRecycleBin().isEmpty())
+
+        // Overflow past 100 items returns oldest photo path
+        for (i in 1..101) {
+            prefs.addRecycleBinItemWithEvicted(
+                com.karkhana.app.data.prefs.RecycleBinItem(
+                    id = "item_$i",
+                    kind = "SITE_PHOTO",
+                    title = "P$i",
+                    subtitle = "",
+                    payloadJson = """{"siteId":1,"photoPath":"p_$i.jpg"}""",
+                    deletedAtMs = now + i
+                ),
+                nowMs = now + 200
+            )
+        }
+        assertEquals(100, prefs.getRecycleBin(nowMs = now + 200).size)
+        val (afterOverflow, overflowEvicted) = prefs.addRecycleBinItemWithEvicted(
+            com.karkhana.app.data.prefs.RecycleBinItem(
+                id = "item_102",
+                kind = "SITE_PHOTO",
+                title = "P102",
+                subtitle = "",
+                payloadJson = """{"siteId":1,"photoPath":"p_102.jpg"}""",
+                deletedAtMs = now + 102
+            ),
+            nowMs = now + 200
+        )
+        assertEquals(100, afterOverflow.size)
+        assertEquals(listOf("p_2.jpg"), overflowEvicted)
+    }
+
+    @Test
+    fun prefsExportImportRoundTripAndClearIdBound() {
+        prefs.setLang(AppLang.HI)
+        prefs.setThemeMode(com.karkhana.app.data.prefs.AppThemeMode.DARK)
+        prefs.addRoleTag("Rigger")
+        prefs.togglePinnedSite(5L)
+        prefs.setSiteOrderIds(listOf(5L, 2L))
+        prefs.togglePinnedPhoto(9L)
+        prefs.setTempWorker(11L, true)
+        prefs.addRecycleBinItem(
+            com.karkhana.app.data.prefs.RecycleBinItem(
+                id = "rb1", kind = "PAYMENT", title = "T", subtitle = "S", payloadJson = "{}"
+            )
+        )
+
+        val exported = prefs.exportPrefsJson()
+        // Wipe everything and re-import
+        context.getSharedPreferences("karkhana_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        assertTrue(prefs.importPrefsJson(exported))
+        assertEquals(AppLang.HI, prefs.getLang())
+        assertEquals(com.karkhana.app.data.prefs.AppThemeMode.DARK, prefs.getThemeMode())
+        assertTrue(prefs.getRoleTags().contains("Rigger"))
+        assertEquals(setOf(5L), prefs.getPinnedSiteIds())
+        assertEquals(listOf(5L, 2L), prefs.getSiteOrderIds())
+        assertEquals(setOf(9L), prefs.getPinnedPhotoIds())
+        assertEquals(setOf(11L), prefs.getTempWorkerIds())
+        assertEquals(1, prefs.getRecycleBin().size)
+
+        // Legacy clear preserves lang/theme/tags while removing ID-bound state & recycle bin
+        prefs.clearIdBoundPrefs()
+        assertEquals(AppLang.HI, prefs.getLang())
+        assertTrue(prefs.getRoleTags().contains("Rigger"))
+        assertTrue(prefs.getPinnedSiteIds().isEmpty())
+        assertTrue(prefs.getSiteOrderIds().isEmpty())
+        assertTrue(prefs.getPinnedPhotoIds().isEmpty())
+        assertTrue(prefs.getTempWorkerIds().isEmpty())
+        assertTrue(prefs.getRecycleBin().isEmpty())
+    }
 }

@@ -85,14 +85,7 @@ object ReportExporter {
             file
         } else {
             val file = File(dir, "hisab_${slug}_$yearMonth.png")
-            val bmp = Bitmap.createBitmap(PAGE_W * 2, PAGE_H * 2, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(bmp).apply { scale(2f, 2f) }
-                drawBlock(canvas)
-                FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
-            } finally {
-                bmp.recycle()
-            }
+            renderPngSafely(file, drawBlock)
             file
         }
     }
@@ -125,16 +118,39 @@ object ReportExporter {
             file
         } else {
             val file = File(dir, "site_${slug}_${DateUtil.todayIso()}.png")
-            val bmp = Bitmap.createBitmap(PAGE_W * 2, PAGE_H * 2, Bitmap.Config.ARGB_8888)
-            try {
-                val canvas = Canvas(bmp).apply { scale(2f, 2f) }
-                drawBlock(canvas)
-                FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
-            } finally {
-                bmp.recycle()
-            }
+            renderPngSafely(file, drawBlock)
             file
         }
+    }
+
+    private fun renderPngSafely(file: File, drawBlock: (Canvas) -> Unit) {
+        val attempts = listOf(
+            Triple(2f, Bitmap.Config.ARGB_8888, false),
+            Triple(1.5f, Bitmap.Config.RGB_565, true),
+            Triple(1f, Bitmap.Config.RGB_565, true)
+        )
+        var lastError: OutOfMemoryError? = null
+        for ((scaleFactor, config, clearCacheFirst) in attempts) {
+            if (clearCacheFirst) PhotoStore.clearCache()
+            var bmp: Bitmap? = null
+            try {
+                bmp = Bitmap.createBitmap(
+                    (PAGE_W * scaleFactor).toInt(),
+                    (PAGE_H * scaleFactor).toInt(),
+                    config
+                )
+                val canvas = Canvas(bmp).apply { scale(scaleFactor, scaleFactor) }
+                drawBlock(canvas)
+                FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                return
+            } catch (oom: OutOfMemoryError) {
+                lastError = oom
+                file.delete()
+            } finally {
+                bmp?.recycle()
+            }
+        }
+        throw lastError ?: OutOfMemoryError("Unable to allocate report bitmap")
     }
 
     fun shareFile(context: Context, file: File, mimeType: String, title: String): Boolean {
@@ -306,12 +322,18 @@ object ReportExporter {
         payments.take(maxRows).forEach { p ->
             canvas.drawLine(32f, y + rowH, PAGE_W - 32f, y + rowH, strokePaint(borderGray, 0.6f))
             canvas.drawText(DateUtil.formatShort(p.date), 38f, y + 14f, rowTextPaint)
-            val rawLabel = (if (p.category == PaymentCategory.WORKER_ADVANCE) "Advance" else "Settlement") +
-                (if (p.refNote.isNotBlank()) " · ${p.refNote}" else "")
+            val (typeLabel, amtText, amtColor) = when (p.category) {
+                PaymentCategory.WORKER_BONUS -> Triple("Bonus", "+${MoneyUtil.formatPaise(p.amountPaise)}", green)
+                PaymentCategory.WORKER_DEDUCTION -> Triple("Deduction", "-${MoneyUtil.formatPaise(p.amountPaise)}", amber)
+                PaymentCategory.WORKER_ADVANCE -> Triple("Advance", MoneyUtil.formatPaise(p.amountPaise), red)
+                PaymentCategory.WAGE_SETTLEMENT -> Triple("Settlement", MoneyUtil.formatPaise(p.amountPaise), red)
+                else -> Triple(p.category.replace('_', ' '), MoneyUtil.formatPaise(p.amountPaise), slate900)
+            }
+            val rawLabel = typeLabel + (if (p.refNote.isNotBlank()) " · ${p.refNote}" else "")
             canvas.drawText(fitText(rawLabel, rowTextPaint, 184f), 104f, y + 14f, rowTextPaint)
             val rawMode = "${p.mode}${if (p.partyNumber.isNotBlank()) " (${p.partyNumber})" else ""} · ${p.paidByTag}"
             canvas.drawText(fitText(rawMode, rowMutedPaint, 174f), 296f, y + 14f, rowMutedPaint)
-            canvas.drawText(MoneyUtil.formatPaise(p.amountPaise), PAGE_W - 38f, y + 14f, paint(red, 9.2f, true).apply {
+            canvas.drawText(amtText, PAGE_W - 38f, y + 14f, paint(amtColor, 9.2f, true).apply {
                 textAlign = Paint.Align.RIGHT
             })
             y += rowH
@@ -351,17 +373,21 @@ object ReportExporter {
         canvas.drawText(fitText(sub.ifBlank { "Status: ${site.status}" }, subPaint, maxCardW), 48f, y + 43f, subPaint)
 
         y += 72f
-        val rows = listOf(
+        val rows = mutableListOf(
             "1. Spent on Workers (Karigar)" to (MoneyUtil.formatPaise(fin.wagesEarnedPaise) to slate900),
-            "    Paid to Workers / Still to Give" to ("${MoneyUtil.formatPaise(fin.workerPaidPaise)} / ${MoneyUtil.formatPaise(fin.workerPendingDuePaise)}" to slate600),
-            "2. Material, Machines & Other" to (MoneyUtil.formatPaise(fin.otherExpensesPaise) to slate900),
-            "= Total Site Cost (1 + 2)" to (MoneyUtil.formatPaise(fin.totalCommittedSpentPaise) to red),
-            "Payment Received (from Client)" to (MoneyUtil.formatPaise(fin.returnsInPaise) to green),
-            "Net Profit / Loss (Received - Cost)" to (MoneyUtil.formatPaise(fin.profitLossPaise, true) to if (fin.profitLossPaise >= 0) green else red)
+            "    Paid to Workers / Still to Give" to ("${MoneyUtil.formatPaise(fin.workerPaidPaise)} / ${MoneyUtil.formatPaise(fin.workerPendingDuePaise)}" to slate600)
         )
+        if (fin.workerBonusPaise > 0L || fin.workerDeductionPaise > 0L) {
+            rows += "    Bonus / Deduction" to ("+${MoneyUtil.formatPaise(fin.workerBonusPaise)} / -${MoneyUtil.formatPaise(fin.workerDeductionPaise)}" to slate600)
+        }
+        val totalIdx = rows.size + 1
+        rows += "2. Material, Machines & Other" to (MoneyUtil.formatPaise(fin.otherExpensesPaise) to slate900)
+        rows += "= Total Site Cost (1 + 2)" to (MoneyUtil.formatPaise(fin.totalCommittedSpentPaise) to red)
+        rows += "Payment Received (from Client)" to (MoneyUtil.formatPaise(fin.returnsInPaise) to green)
+        rows += "Net Profit / Loss (Received - Cost)" to (MoneyUtil.formatPaise(fin.profitLossPaise, true) to if (fin.profitLossPaise >= 0) green else red)
         rows.forEachIndexed { idx, (label, valCol) ->
             if (idx % 2 == 0) canvas.drawRect(32f, y, PAGE_W - 32f, y + 24f, fillPaint(softBg))
-            canvas.drawText(label, 44f, y + 16f, paint(slate900, 10.5f, idx == rows.lastIndex || idx == 3))
+            canvas.drawText(label, 44f, y + 16f, paint(slate900, 10.5f, idx == rows.lastIndex || idx == totalIdx))
             canvas.drawText(valCol.first, PAGE_W - 44f, y + 16f, paint(valCol.second, 11.5f, true).apply { textAlign = Paint.Align.RIGHT })
             y += 24f
         }
