@@ -505,4 +505,73 @@ class KarkhanaRepositoryTest {
         assertEquals("9999988888", after.phone)
         assertEquals(0, repo.workersFlow.first().count { it.currentSiteId == site })
     }
+
+    @Test
+    fun sameNameWorkersPersistIndependentlyAcrossAttendanceWagesAndPayments() = runBlocking {
+        val site = repo.saveSite(SiteEntity(name = "Bridge Site"))
+        val raju1Id = repo.saveWorker(null, "Raju", "9876543210", "Welder", null, site, 80_000L, "2026-12-01")
+        val raju2Id = repo.saveWorker(null, "Raju", "", "Helper", null, site, 50_000L, "2026-12-01")
+
+        assertTrue(raju1Id > 0L && raju2Id > 0L && raju1Id != raju2Id)
+
+        // Attendance and wage snapshot must stay completely isolated per workerId
+        repo.setAttendance(raju1Id, site, "2026-12-20", AttendanceStatus.PRESENT)
+        repo.setAttendance(raju2Id, site, "2026-12-20", AttendanceStatus.HALF_DAY)
+
+        // Advance given to Raju #1 must NOT affect Raju #2's ledger
+        repo.savePayment(
+            PaymentEntity(
+                siteId = site,
+                workerId = raju1Id,
+                direction = PaymentDirection.OUT,
+                category = PaymentCategory.WORKER_ADVANCE,
+                amountPaise = 30_000L,
+                date = "2026-12-20",
+                mode = PaymentMode.CASH,
+                partyName = "Raju",
+                partyNumber = "9876543210"
+            )
+        )
+
+        val att = repo.attendanceFlow.first()
+        val payments = repo.paymentsFlow.first()
+        val ledger1 = repo.computeWorkerLedger(raju1Id, att, payments, null)
+        val ledger2 = repo.computeWorkerLedger(raju2Id, att, payments, null)
+
+        assertEquals(80_000L, ledger1.earnedPaise)
+        assertEquals(30_000L, ledger1.totalPaidPaise)
+        assertEquals(50_000L, ledger1.balanceDuePaise)
+
+        assertEquals(25_000L, ledger2.earnedPaise)
+        assertEquals(0L, ledger2.totalPaidPaise)
+        assertEquals(25_000L, ledger2.balanceDuePaise)
+    }
+
+    @Test
+    fun sameNameTempWorkerMarksTodayPresentAndCoexistsWithRegularWorker() = runBlocking {
+        val site = repo.saveSite(SiteEntity(name = "Shed Site"))
+        val regularId = repo.saveWorker(null, "Sunil", "9000012345", "Karigar", null, site, 75_000L, "2026-12-01")
+        val tempId = repo.addQuickTempWorkerRecord(
+            siteId = site,
+            name = "Sunil",
+            dailyWagePaise = 50_000L,
+            paidCashToday = true,
+            paidByTag = "Self",
+            payoutNote = "Badli cash"
+        )
+
+        assertTrue(tempId > 0L && tempId != regularId)
+        val workersOnSite = repo.workersFlow.first().filter { it.currentSiteId == site }
+        assertEquals(2, workersOnSite.size)
+
+        val att = repo.attendanceFlow.first()
+        assertTrue(att.any { it.workerId == tempId && it.siteId == site && it.status == AttendanceStatus.PRESENT })
+        assertTrue(att.none { it.workerId == regularId })
+
+        val payments = repo.paymentsFlow.first()
+        assertEquals(1, payments.size)
+        assertEquals(tempId, payments.first().workerId)
+        assertEquals(50_000L, payments.first().amountPaise)
+        assertEquals(PaymentCategory.WAGE_SETTLEMENT, payments.first().category)
+    }
 }

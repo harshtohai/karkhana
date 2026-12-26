@@ -81,6 +81,41 @@ data class KarkhanaUiState(
     fun isTempWorker(workerId: Long): Boolean = workerId in tempWorkerIds
     fun isPhotoPinned(photoId: Long): Boolean = photoId in pinnedPhotoIds
 
+    fun findWorkersByName(rawName: String, excludeId: Long? = null): List<WorkerEntity> {
+        val target = rawName.trim()
+        if (target.isEmpty()) return emptyList()
+        return workers.filter {
+            it.id != excludeId && it.name.trim().equals(target, ignoreCase = true)
+        }
+    }
+
+    fun suggestUniqueWorkerName(rawName: String): String {
+        val base = rawName.trim()
+        if (base.isEmpty()) return ""
+        val existingLower = workers.map { it.name.trim().lowercase() }.toSet()
+        var n = 2
+        while ("$base #$n".lowercase() in existingLower) {
+            n++
+        }
+        return "$base #$n"
+    }
+
+    /** Returns a compact cue (••last4 of phone, or #id) ONLY when 2+ workers share the exact same name. */
+    fun workerDisambiguator(worker: WorkerEntity): String? {
+        val normalized = worker.name.trim()
+        if (normalized.isEmpty()) return null
+        val hasDup = workers.count { it.name.trim().equals(normalized, ignoreCase = true) } > 1
+        if (!hasDup) return null
+        val digits = worker.phone.filter { it.isDigit() }
+        return if (digits.length >= 4) "••${digits.takeLast(4)}" else "#${worker.id}"
+    }
+
+    fun workerChipLabel(worker: WorkerEntity): String {
+        val cleanName = worker.name.trim()
+        val cue = workerDisambiguator(worker)
+        return if (cue != null) "$cleanName ($cue)" else cleanName
+    }
+
     fun consumableRateFor(name: String): ConsumableRateItem? =
         consumableRates.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 

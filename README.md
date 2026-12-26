@@ -9,17 +9,20 @@
 
 ## Download
 
-- **Direct APK Download (`v2.2.3`, ~1.76 MB):** [karkhana-v2.2.3.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.3/karkhana-v2.2.3.apk)
+- **Direct APK Download (`v2.2.4`, ~1.76 MB):** [karkhana-v2.2.4.apk](https://github.com/harshtohai/karkhana/releases/download/v2.2.4/karkhana-v2.2.4.apk)
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `61f9b319ffbc36473b0f34eae8ff668be50cd761cb92e3b3bd4f02470548c3e4`
-- **Signing note:** `v2.2.3` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from release-signed `v2.2.0`/`v2.2.1`/`v2.2.2` installs cleanly in place.
+- **SHA-256:** `pending CI build`
+- **Signing note:** `v2.2.4` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from release-signed `v2.2.0`/`v2.2.1`/`v2.2.2`/`v2.2.3` installs cleanly in place.
 
 ---
 
 ## Features
 
+- **Temp / Badli Collapsible & Duplicate Worker Handling (`v2.2.4`)**
+  - **Collapsible `Temp / Badli (N)` section (`SiteDetailScreen.kt`):** replaces the `Show Temp` filter chip with an expandable section below regular workers (matching `Archived (N)` style on Home, live `P: x/N` present count, auto-expanded when there are no regular workers or right after adding a temp worker).
+  - **Duplicate-name warning & disambiguation (`FormSheets.kt`, `KarkhanaViewModel.kt`, `SiteDetailScreen.kt`, `WorkersDirectoryScreen.kt`):** live inline amber warning in both `WorkerFormSheet` and `QuickTempWorkerSheet` whenever a typed name matches an existing worker, with **`Use Existing`** (opens profile on root / assigns straight to site inside a site) and a 1-tap rename suggestion (`"<name> #2"`). When 2+ workers share a name, rows and payment chips automatically display `••last4` (or `#id`).
 - **Welder's Ignition Splash & Date Slide Polish (`v2.2.3`)**
   - **Animated logo splash (`KarkhanaSplash.kt`):** draws the Brush Devanagari **"का"** logo live via Compose `PathMeasure` with welding arc tip, 22 gravity-driven ballistic sparks, Vermilion seal stamp shockwave, metallic sheen, blueprint crosshairs, bilingual tagline, and Volt Lime iris-ring exit (plays once per cold launch, tap-to-skip, skipped on shortcuts, respects *Remove animations*).
   - **Attendance date header polish (`SiteDetailScreen.kt`):** smooth directional horizontal slide animation (`AnimatedContent`) on the date title, crisp `CLOCK_TICK` haptics, `<` / `>` arrows, header swipe-left/right, and tap-to-open calendar picker (7-day week strip removed).

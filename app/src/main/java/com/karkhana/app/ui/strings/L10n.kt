@@ -310,6 +310,9 @@ interface Strings {
     val addRoleTagDesc: String
     val addPaidByTagDesc: String
     val splashTagline: String
+    val duplicateWorkerFound: String
+    val useExistingWorker: String
+    val renameAsHint: String
 }
 
 object EnStrings : Strings {
@@ -614,6 +617,9 @@ object EnStrings : Strings {
     override val addRoleTagDesc: String = "Add worker type tag"
     override val addPaidByTagDesc: String = "Add who paid tag"
     override val splashTagline: String = "SITE • WORKERS • HISAB"
+    override val duplicateWorkerFound: String = "Same name already exists"
+    override val useExistingWorker: String = "Use Existing"
+    override val renameAsHint: String = "Rename as"
 }
 
 object HiStrings : Strings {
@@ -918,6 +924,9 @@ object HiStrings : Strings {
     override val addRoleTagDesc: String = "वर्कर प्रकार टैग जोड़ें"
     override val addPaidByTagDesc: String = "किसने दिया टैग जोड़ें"
     override val splashTagline: String = "साइट • वर्कर • हिसाब"
+    override val duplicateWorkerFound: String = "इसी नाम के वर्कर पहले से मौजूद हैं"
+    override val useExistingWorker: String = "पुराना चुनें"
+    override val renameAsHint: String = "नाम बदलें"
 }
 
 fun stringsFor(lang: AppLang): Strings = if (lang == AppLang.HI) HiStrings else EnStrings

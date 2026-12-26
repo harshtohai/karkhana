@@ -473,19 +473,7 @@ fun SiteDetailScreen(
                             EmptyState(AppIcons.Workers, s.noWorkersYet, s.addWorker) { showAddWorker = true }
                         }
                     } else {
-                        if (tempWorkers.isNotEmpty()) {
-                            item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = showTempWorkers,
-                                        onClick = { showTempWorkers = !showTempWorkers },
-                                        label = { Text("${s.showTempWorkers} (${tempWorkers.size})") },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
-                                }
-                            }
-                        }
-                        items(displayedWorkers, key = { it.id }) { worker ->
+                        val workerRow: @Composable (WorkerEntity) -> Unit = { worker ->
                             val att = attByWorker[worker.id]
                             val wage = state.latestWagePaise(worker.id)
                             val ledger = ledgerByWorker[worker.id] ?: com.karkhana.app.data.repository.WorkerLedgerSummary()
@@ -502,7 +490,24 @@ fun SiteDetailScreen(
                                         isCircular = true
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(worker.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val dupCue = state.workerDisambiguator(worker)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                worker.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (dupCue != null) {
+                                                Text(
+                                                    dupCue,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = KarkhanaColors.Slate600,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             StatusPill(if (isTemp) s.tempWorker else worker.roleTag, KarkhanaColors.Slate900, if (isTemp) KarkhanaColors.Amber100 else KarkhanaColors.Gray100)
                                             Text("${MoneyUtil.formatPaise(wage)}${s.perDay}", style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate600)
@@ -626,6 +631,90 @@ fun SiteDetailScreen(
                                             }
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        items(regularWorkers, key = { it.id }) { worker ->
+                            workerRow(worker)
+                        }
+
+                        if (tempWorkers.isNotEmpty()) {
+                            val tempPCount = tempWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
+                            val tempHCount = tempWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
+                            val tempCountText = if (tempHCount > 0) {
+                                "${s.presentShort}: $tempPCount • ${s.halfShort}: $tempHCount / ${tempWorkers.size}"
+                            } else {
+                                "${s.presentShort}: $tempPCount/${tempWorkers.size}"
+                            }
+                            val canCollapse = regularWorkers.isNotEmpty()
+                            val tempExpanded = showTempWorkers || !canCollapse
+                            item(key = "temp_workers_header") {
+                                val chevRot by animateFloatAsState(
+                                    targetValue = if (tempExpanded) 90f else 0f,
+                                    animationSpec = Motion.SettleSpring,
+                                    label = "tempChevRot"
+                                )
+                                Surface(
+                                    color = KarkhanaColors.SubtleBg,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, KarkhanaColors.Slate200),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .then(
+                                            if (canCollapse) Modifier.clickable(role = Role.Button) { showTempWorkers = !showTempWorkers }
+                                            else Modifier
+                                        )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(AppIcons.Workers, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                "${s.tempWorker} (${tempWorkers.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = KarkhanaColors.Slate900,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                tempCountText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600
+                                            )
+                                            if (canCollapse) {
+                                                Icon(
+                                                    AppIcons.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = KarkhanaColors.Slate600,
+                                                    modifier = Modifier
+                                                        .size(18.dp)
+                                                        .graphicsLayer { rotationZ = chevRot }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (tempExpanded) {
+                                items(tempWorkers, key = { "temp_${it.id}" }) { worker ->
+                                    workerRow(worker)
                                 }
                             }
                         }
@@ -1398,6 +1487,27 @@ fun SiteDetailScreen(
     }
     if (showQuickTempWorker) {
         QuickTempWorkerSheet(
+            state = state,
+            onUseExisting = { w ->
+                vm.assignWorkerToSite(
+                    w, siteId,
+                    onDone = {
+                        showQuickTempWorker = false
+                        if (state.isTempWorker(w.id)) showTempWorkers = true
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${w.name} → ${site.name}")
+                        }
+                    },
+                    onError = {
+                        showQuickTempWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
             onSave = { name, wagePaise, paidNow ->
                 vm.addQuickTempWorker(
                     siteId = siteId,
@@ -1427,6 +1537,26 @@ fun SiteDetailScreen(
     if (showCreateNewWorker) {
         WorkerFormSheet(
             existing = null, state = state, defaultSiteId = siteId,
+            onUseExisting = { w ->
+                vm.assignWorkerToSite(
+                    w, siteId,
+                    onDone = {
+                        showCreateNewWorker = false
+                        if (state.isTempWorker(w.id)) showTempWorkers = true
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${w.name} → ${site.name}")
+                        }
+                    },
+                    onError = {
+                        showCreateNewWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
             onSave = { name, phone, role, photo, sid, wage, eff ->
                 vm.saveWorker(
                     null, name, phone, role, photo, sid, wage, eff,
