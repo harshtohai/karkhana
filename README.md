@@ -13,7 +13,7 @@
 - **All Releases:** [GitHub Releases](https://github.com/harshtohai/karkhana/releases/latest)
 - **Minimum Android:** Android 7.0 (`minSdk 24`) up to Android 15 (`targetSdk 35`)
 - **Permissions:** Zero dangerous runtime permissions (uses system Camera Intent & Android Photo Picker)
-- **SHA-256:** `pending CI build`
+- **SHA-256:** `59bcc2a07978c11b58498ee11858290aaae297a2e0ef8c568916ac9f84ecb22b`
 - **Signing note:** `v2.2.4` is signed with the repository's 4096-bit RSA release keystore (cert SHA-256: `54:9A:A8:AE:D3:5E:2F:07:62:35:CB:11:CB:F4:81:87:BB:F3:B6:05:E4:15:36:2D:89:CB:8B:22:DD:E0:C1:1D`). Upgrading from release-signed `v2.2.0`/`v2.2.1`/`v2.2.2`/`v2.2.3` installs cleanly in place.
 
 ---
