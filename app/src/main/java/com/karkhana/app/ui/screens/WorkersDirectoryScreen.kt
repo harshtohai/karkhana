@@ -154,12 +154,24 @@ fun WorkersDirectoryScreen(
                                     isCircular = true
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        worker.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    val dupCue = state.workerDisambiguator(worker)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            worker.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (dupCue != null) {
+                                            Text(
+                                                dupCue,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         StatusPill(worker.roleTag, KarkhanaColors.Slate900, KarkhanaColors.Gray100)
                                         Text(

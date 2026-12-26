@@ -382,7 +382,8 @@ fun WorkerFormSheet(
     state: KarkhanaUiState,
     defaultSiteId: Long?,
     onSave: (name: String, phone: String, roleTag: String, photoPath: String?, siteId: Long?, wagePaise: Long?, effectiveFrom: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onUseExisting: ((WorkerEntity) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val key = existing?.id ?: -1L
@@ -408,6 +409,9 @@ fun WorkerFormSheet(
     val wageInvalid = wageText.isNotBlank() && UiValidators.parsePositivePaiseStrict(wageText) == null
     val dateValid = UiValidators.isValidIsoDate(effectiveDate)
     val canSave = name.isNotBlank() && !wageInvalid && dateValid && !saving
+    val dupMatches = remember(name, state.workers, existing?.id) {
+        state.findWorkersByName(name, excludeId = existing?.id)
+    }
 
     KarkhanaSheet(
         title = if (existing == null) s.addWorker else s.editWorker,
@@ -444,6 +448,15 @@ fun WorkerFormSheet(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             singleLine = true, modifier = Modifier.fillMaxWidth()
         )
+        if (dupMatches.isNotEmpty()) {
+            DuplicateWorkerWarning(
+                matches = dupMatches,
+                suggestedName = state.suggestUniqueWorkerName(name),
+                state = state,
+                onRename = { name = it },
+                onUseExisting = onUseExisting
+            )
+        }
         OutlinedTextField(
             value = phone, onValueChange = { phone = it },
             label = { Text(s.phone) },
@@ -1319,7 +1332,7 @@ fun PaymentFormSheet(
                 ChipSelectRow(
                     items = workerChoices.map { it.id.toString() },
                     selected = workerId?.toString() ?: "",
-                    labelMapper = { idStr -> workerChoices.firstOrNull { it.id == idStr.toLongOrNull() }?.name ?: "" },
+                    labelMapper = { idStr -> workerChoices.firstOrNull { it.id == idStr.toLongOrNull() }?.let { state.workerChipLabel(it) } ?: "" },
                     onSelect = { idStr ->
                         val w = workerChoices.firstOrNull { it.id == idStr.toLongOrNull() }
                         workerId = w?.id
@@ -1512,7 +1525,28 @@ fun AddWorkerToSiteSheet(
                                 isCircular = true
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(w.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val cue = state.workerDisambiguator(w)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        w.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (cue != null) {
+                                        Text(
+                                            cue,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = KarkhanaColors.Slate600,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                                 Text(
                                     "${w.roleTag} • ${MoneyUtil.formatPaise(wage)}${s.perDay}",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1552,9 +1586,122 @@ fun AddWorkerToSiteSheet(
 }
 
 @Composable
+private fun DuplicateWorkerWarning(
+    matches: List<WorkerEntity>,
+    suggestedName: String,
+    state: KarkhanaUiState,
+    onRename: (String) -> Unit,
+    onUseExisting: ((WorkerEntity) -> Unit)?
+) {
+    val s = LocalStrings.current
+    var pickingExisting by remember(matches) { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = KarkhanaColors.Amber50,
+        border = BorderStroke(1.dp, KarkhanaColors.Amber700),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                s.duplicateWorkerFound,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = KarkhanaColors.Amber700,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            matches.take(3).forEach { w ->
+                val digits = w.phone.filter { it.isDigit() }
+                val idCue = if (digits.length >= 4) "••${digits.takeLast(4)}" else "#${w.id}"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LocalPhotoImage(
+                        photoPath = w.photoPath,
+                        fallbackIcon = AppIcons.Person,
+                        modifier = Modifier.size(32.dp),
+                        isCircular = true
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                w.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                idCue,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = KarkhanaColors.Amber700,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            "${w.roleTag} • ${state.siteName(w.currentSiteId, s)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = KarkhanaColors.Slate600,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (onUseExisting != null) {
+                        TextButton(
+                            onClick = {
+                                if (!pickingExisting) {
+                                    pickingExisting = true
+                                    onUseExisting(w)
+                                }
+                            },
+                            enabled = !pickingExisting,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Text(
+                                s.useExistingWorker,
+                                fontWeight = FontWeight.Bold,
+                                color = KarkhanaColors.Amber700,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            if (suggestedName.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { onRename(suggestedName) },
+                    border = BorderStroke(1.dp, KarkhanaColors.Amber700),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        "${s.renameAsHint}: \"$suggestedName\"",
+                        color = KarkhanaColors.Amber700,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun QuickTempWorkerSheet(
     onSave: (name: String, dailyWagePaise: Long, paidCashToday: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    state: KarkhanaUiState? = null,
+    onUseExisting: ((WorkerEntity) -> Unit)? = null
 ) {
     val s = LocalStrings.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -1566,6 +1713,9 @@ fun QuickTempWorkerSheet(
     val wagePaise = UiValidators.parsePositivePaiseStrict(wageText)
     val wageInvalid = wageText.isNotBlank() && wagePaise == null
     val canSave = name.isNotBlank() && wagePaise != null && wagePaise > 0L && !saving
+    val dupMatches = remember(name, state?.workers) {
+        state?.findWorkersByName(name).orEmpty()
+    }
 
     KarkhanaSheet(
         title = s.quickTempWorker,
@@ -1599,6 +1749,15 @@ fun QuickTempWorkerSheet(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth()
         )
+        if (state != null && dupMatches.isNotEmpty()) {
+            DuplicateWorkerWarning(
+                matches = dupMatches,
+                suggestedName = state.suggestUniqueWorkerName(name),
+                state = state,
+                onRename = { name = it },
+                onUseExisting = onUseExisting
+            )
+        }
         OutlinedTextField(
             value = wageText,
             onValueChange = { wageText = it },

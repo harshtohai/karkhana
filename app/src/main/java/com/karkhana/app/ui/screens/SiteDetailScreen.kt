@@ -2,11 +2,14 @@ package com.karkhana.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -271,14 +275,21 @@ fun SiteDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
+                        val todayIso = DateUtil.todayIso()
+                        val view = LocalView.current
                         val dateHaptic = LocalHapticFeedback.current
                         val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
                         var swipeAccumX by remember { mutableFloatStateOf(0f) }
                         var swipeAccumY by remember { mutableFloatStateOf(0f) }
                         var swipeFired by remember { mutableStateOf(false) }
+                        val currentTodayIso by rememberUpdatedState(todayIso)
                         val pCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
                         val hCount = displayedWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
                         val attSummaryDesc = "${s.present}: $pCount, ${s.halfDay}: $hCount, ${displayedWorkers.size}"
+                        fun tickCrisp() {
+                            val ok = view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            if (!ok) dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                         KarkhanaCard(contentPadding = 10.dp) {
                             Row(
                                 modifier = Modifier
@@ -298,12 +309,12 @@ fun SiteDetailScreen(
                                                 if (abs(swipeAccumX) > swipeThresholdPx && abs(swipeAccumX) > swipeAccumY * 1.2f) {
                                                     swipeFired = true
                                                     if (swipeAccumX > 0f) {
-                                                        dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        tickCrisp()
                                                         attDate = DateUtil.shiftDateIso(attDate, -1)
                                                     } else {
                                                         val next = DateUtil.shiftDateIso(attDate, 1)
-                                                        if (next <= DateUtil.todayIso()) {
-                                                            dateHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        if (next <= currentTodayIso) {
+                                                            tickCrisp()
                                                             attDate = next
                                                         } else {
                                                             dateHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -321,7 +332,10 @@ fun SiteDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 IconButton(
-                                    onClick = { attDate = DateUtil.shiftDateIso(attDate, -1) },
+                                    onClick = {
+                                        tickCrisp()
+                                        attDate = DateUtil.shiftDateIso(attDate, -1)
+                                    },
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(AppIcons.ChevronLeft, s.prev)
@@ -336,21 +350,31 @@ fun SiteDetailScreen(
                                         .padding(vertical = 4.dp, horizontal = 6.dp),
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
-                                        Text(
-                                            when (attDate) {
-                                                DateUtil.todayIso() -> "${s.today} • ${DateUtil.formatShort(attDate)}"
-                                                DateUtil.yesterdayIso() -> "${s.yesterday} • ${DateUtil.formatShort(attDate)}"
-                                                else -> DateUtil.formatDisplay(attDate)
-                                            },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    AnimatedContent(
+                                        targetState = attDate,
+                                        transitionSpec = {
+                                            val dir = if (targetState > initialState) 1 else -1
+                                            (slideInHorizontally(Motion.quickTween()) { it / 3 * dir } + fadeIn(Motion.quickTween())) togetherWith
+                                                (slideOutHorizontally(Motion.quickTween()) { -it / 3 * dir } + fadeOut(Motion.quickTween()))
+                                        },
+                                        label = "attDateSlide"
+                                    ) { d ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(AppIcons.Calendar, s.selectDate, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                when (d) {
+                                                    todayIso -> "${s.today} • ${DateUtil.formatShort(d)}"
+                                                    DateUtil.yesterdayIso() -> "${s.yesterday} • ${DateUtil.formatShort(d)}"
+                                                    else -> DateUtil.formatDisplay(d)
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     Text(
                                         "${s.presentShort}: $pCount  •  ${s.halfShort}: $hCount  /  ${displayedWorkers.size}",
@@ -366,11 +390,14 @@ fun SiteDetailScreen(
                                         )
                                     }
                                 }
-                                val isTodayOrFuture = attDate >= DateUtil.todayIso()
+                                val isTodayOrFuture = attDate >= todayIso
                                 IconButton(
                                     onClick = {
                                         val next = DateUtil.shiftDateIso(attDate, 1)
-                                        if (next <= DateUtil.todayIso()) attDate = next
+                                        if (next <= todayIso) {
+                                            tickCrisp()
+                                            attDate = next
+                                        }
                                     },
                                     enabled = !isTodayOrFuture,
                                     modifier = Modifier.size(48.dp)
@@ -446,19 +473,7 @@ fun SiteDetailScreen(
                             EmptyState(AppIcons.Workers, s.noWorkersYet, s.addWorker) { showAddWorker = true }
                         }
                     } else {
-                        if (tempWorkers.isNotEmpty()) {
-                            item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = showTempWorkers,
-                                        onClick = { showTempWorkers = !showTempWorkers },
-                                        label = { Text("${s.showTempWorkers} (${tempWorkers.size})") },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
-                                }
-                            }
-                        }
-                        items(displayedWorkers, key = { it.id }) { worker ->
+                        val workerRow: @Composable (WorkerEntity) -> Unit = { worker ->
                             val att = attByWorker[worker.id]
                             val wage = state.latestWagePaise(worker.id)
                             val ledger = ledgerByWorker[worker.id] ?: com.karkhana.app.data.repository.WorkerLedgerSummary()
@@ -475,7 +490,24 @@ fun SiteDetailScreen(
                                         isCircular = true
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(worker.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val dupCue = state.workerDisambiguator(worker)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                worker.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (dupCue != null) {
+                                                Text(
+                                                    dupCue,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = KarkhanaColors.Slate600,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             StatusPill(if (isTemp) s.tempWorker else worker.roleTag, KarkhanaColors.Slate900, if (isTemp) KarkhanaColors.Amber100 else KarkhanaColors.Gray100)
                                             Text("${MoneyUtil.formatPaise(wage)}${s.perDay}", style = MaterialTheme.typography.labelMedium, color = KarkhanaColors.Slate600)
@@ -599,6 +631,90 @@ fun SiteDetailScreen(
                                             }
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        items(regularWorkers, key = { it.id }) { worker ->
+                            workerRow(worker)
+                        }
+
+                        if (tempWorkers.isNotEmpty()) {
+                            val tempPCount = tempWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.PRESENT }
+                            val tempHCount = tempWorkers.count { attByWorker[it.id]?.status == AttendanceStatus.HALF_DAY }
+                            val tempCountText = if (tempHCount > 0) {
+                                "${s.presentShort}: $tempPCount • ${s.halfShort}: $tempHCount / ${tempWorkers.size}"
+                            } else {
+                                "${s.presentShort}: $tempPCount/${tempWorkers.size}"
+                            }
+                            val canCollapse = regularWorkers.isNotEmpty()
+                            val tempExpanded = showTempWorkers || !canCollapse
+                            item(key = "temp_workers_header") {
+                                val chevRot by animateFloatAsState(
+                                    targetValue = if (tempExpanded) 90f else 0f,
+                                    animationSpec = Motion.SettleSpring,
+                                    label = "tempChevRot"
+                                )
+                                Surface(
+                                    color = KarkhanaColors.SubtleBg,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, KarkhanaColors.Slate200),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .then(
+                                            if (canCollapse) Modifier.clickable(role = Role.Button) { showTempWorkers = !showTempWorkers }
+                                            else Modifier
+                                        )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(AppIcons.Workers, null, tint = KarkhanaColors.Slate600, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                "${s.tempWorker} (${tempWorkers.size})",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = KarkhanaColors.Slate900,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                tempCountText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = KarkhanaColors.Slate600
+                                            )
+                                            if (canCollapse) {
+                                                Icon(
+                                                    AppIcons.ChevronRight,
+                                                    contentDescription = null,
+                                                    tint = KarkhanaColors.Slate600,
+                                                    modifier = Modifier
+                                                        .size(18.dp)
+                                                        .graphicsLayer { rotationZ = chevRot }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (tempExpanded) {
+                                items(tempWorkers, key = { "temp_${it.id}" }) { worker ->
+                                    workerRow(worker)
                                 }
                             }
                         }
@@ -1371,6 +1487,27 @@ fun SiteDetailScreen(
     }
     if (showQuickTempWorker) {
         QuickTempWorkerSheet(
+            state = state,
+            onUseExisting = { w ->
+                vm.assignWorkerToSite(
+                    w, siteId,
+                    onDone = {
+                        showQuickTempWorker = false
+                        if (state.isTempWorker(w.id)) showTempWorkers = true
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${w.name} → ${site.name}")
+                        }
+                    },
+                    onError = {
+                        showQuickTempWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
             onSave = { name, wagePaise, paidNow ->
                 vm.addQuickTempWorker(
                     siteId = siteId,
@@ -1400,6 +1537,26 @@ fun SiteDetailScreen(
     if (showCreateNewWorker) {
         WorkerFormSheet(
             existing = null, state = state, defaultSiteId = siteId,
+            onUseExisting = { w ->
+                vm.assignWorkerToSite(
+                    w, siteId,
+                    onDone = {
+                        showCreateNewWorker = false
+                        if (state.isTempWorker(w.id)) showTempWorkers = true
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("${w.name} → ${site.name}")
+                        }
+                    },
+                    onError = {
+                        showCreateNewWorker = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(s.actionFailed)
+                        }
+                    }
+                )
+            },
             onSave = { name, phone, role, photo, sid, wage, eff ->
                 vm.saveWorker(
                     null, name, phone, role, photo, sid, wage, eff,

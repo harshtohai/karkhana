@@ -319,7 +319,11 @@ fun KarkhanaRoot(
                     }
                 )
             },
-            onDismiss = { showAddWorker = false }
+            onDismiss = { showAddWorker = false },
+            onUseExisting = { existing ->
+                showAddWorker = false
+                navigateSingle(Routes.worker(existing.id))
+            }
         )
     }
 

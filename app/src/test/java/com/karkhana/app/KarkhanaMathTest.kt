@@ -60,4 +60,51 @@ class KarkhanaMathTest {
         assertTrue(cells.size % 7 == 0)
         assertEquals(31, cells.count { it != null })
     }
+
+    @Test
+    fun duplicateWorkerHelpersMatchSuggestAndDisambiguate() {
+        val w1 = WorkerEntity(id = 1L, name = "Raju", phone = "+91 98765-43210", roleTag = "Helper")
+        val w2 = WorkerEntity(id = 2L, name = " raju ", phone = "", roleTag = "Welder")
+        val w3 = WorkerEntity(id = 3L, name = "Raju #3", phone = "123", roleTag = "Karigar")
+        val w4 = WorkerEntity(id = 4L, name = "Sunil", phone = "9998887776", roleTag = "Helper")
+        val w5 = WorkerEntity(id = 5L, name = "Raju #3", phone = "12", roleTag = "Helper")
+        val ui = com.karkhana.app.ui.state.KarkhanaUiState(workers = listOf(w1, w2, w3, w4, w5))
+
+        // Case-insensitive + whitespace-trimmed matching
+        assertEquals(listOf(1L, 2L), ui.findWorkersByName("RAJU").map { it.id })
+        assertEquals(listOf(2L), ui.findWorkersByName("Raju", excludeId = 1L).map { it.id })
+        assertTrue(ui.findWorkersByName("   ").isEmpty())
+        assertTrue(ui.findWorkersByName("Mohan").isEmpty())
+
+        // Gap filling & unique suggestion
+        assertEquals("Raju #2", ui.suggestUniqueWorkerName("Raju"))
+        assertEquals("Mohan #2", ui.suggestUniqueWorkerName("Mohan"))
+        assertEquals("", ui.suggestUniqueWorkerName(" "))
+
+        // Disambiguator uses last 4 digits (ignoring formatting), falls back to #id if <4 digits, null if unique
+        assertEquals("••3210", ui.workerDisambiguator(w1))
+        assertEquals("#2", ui.workerDisambiguator(w2))
+        assertEquals("#3", ui.workerDisambiguator(w3))
+        assertEquals("#5", ui.workerDisambiguator(w5))
+        assertEquals(null, ui.workerDisambiguator(w4))
+
+        // Chip label trims name cleanly before appending disambiguator
+        assertEquals("Raju (••3210)", ui.workerChipLabel(w1))
+        assertEquals("raju (#2)", ui.workerChipLabel(w2))
+        assertEquals("Sunil", ui.workerChipLabel(w4))
+    }
+
+    @Test
+    fun tempWorkerIdsPartitionRegularAndTempWorkers() {
+        val w1 = WorkerEntity(id = 1L, name = "Asha", phone = "", roleTag = "Karigar")
+        val w2 = WorkerEntity(id = 2L, name = "Ravi", phone = "", roleTag = "Helper")
+        val ui = com.karkhana.app.ui.state.KarkhanaUiState(
+            workers = listOf(w1, w2),
+            tempWorkerIds = setOf(2L)
+        )
+        assertTrue(!ui.isTempWorker(1L))
+        assertTrue(ui.isTempWorker(2L))
+        assertEquals(listOf(1L), ui.workers.filterNot { ui.isTempWorker(it.id) }.map { it.id })
+        assertEquals(listOf(2L), ui.workers.filter { ui.isTempWorker(it.id) }.map { it.id })
+    }
 }
